@@ -1,0 +1,684 @@
+/* Flat blocks of colour, hard edges, keys that press in. The photo gets the room */
+
+/* the colours themselves are in finish.ts */
+:root {
+    --fs-pixel: 'Departure Mono', monospace;
+    --fs-text: 'JetBrains Mono', monospace;
+    /* a square with one pixel bitten out of each corner */
+    --fs-notch: polygon(
+        2px 0,
+        calc(100% - 2px) 0,
+        calc(100% - 2px) 2px,
+        100% 2px,
+        100% calc(100% - 2px),
+        calc(100% - 2px) calc(100% - 2px),
+        calc(100% - 2px) 100%,
+        2px 100%,
+        2px calc(100% - 2px),
+        0 calc(100% - 2px),
+        0 2px,
+        2px 2px
+    );
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+body {
+    background: var(--fs-stage);
+    color: var(--fs-ink);
+    font: 500 12px/1.3 var(--fs-text);
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* --fs-open runs 0 to 1 as the camera comes apart, and the layout follows it */
+#app {
+    --fs-open: 0;
+    --fs-low: 112px;
+    --fs-tall: clamp(190px, 32dvh, 280px);
+    display: grid;
+    grid-template:
+        48px minmax(0, 1fr) calc(
+            var(--fs-low) + (var(--fs-tall) - var(--fs-low)) * var(--fs-open)
+        )
+        / minmax(0, 1fr) calc(312px * var(--fs-open));
+    grid-template-areas: 'bar bar' 'stage panel' 'dock panel';
+    height: 100dvh;
+    overflow: hidden;
+}
+
+:focus-visible {
+    outline: 2px solid var(--fs-ink);
+    outline-offset: -5px;
+}
+
+/* keys */
+
+.fs-btn {
+    --fs-face: var(--fs-pale);
+    --fs-lit: var(--fs-white);
+    --fs-shade: var(--fs-mid);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 12px 2px;
+    border: 2px solid var(--fs-ink);
+    background: var(--fs-face);
+    box-shadow:
+        inset 2px 2px var(--fs-lit),
+        inset -2px -4px var(--fs-shade);
+    clip-path: var(--fs-notch);
+    color: var(--fs-ink);
+    font: 700 12px/1 var(--fs-text);
+    cursor: pointer;
+    user-select: none;
+    touch-action: manipulation;
+}
+
+.fs-btn:hover {
+    --fs-face: var(--fs-white);
+}
+
+.fs-btn:active,
+.fs-btn[aria-pressed='true'] {
+    padding: 2px 12px 0;
+    box-shadow: inset 2px 4px var(--fs-shade);
+}
+
+.fs-main,
+.fs-key[aria-pressed='true'] {
+    --fs-face: var(--fs-accent);
+    --fs-lit: color-mix(in srgb, var(--fs-accent), #fff 45%);
+    --fs-shade: var(--fs-accent-dark);
+    color: var(--fs-on-accent);
+}
+
+.fs-main:hover,
+.fs-key[aria-pressed='true']:hover {
+    --fs-face: color-mix(in srgb, var(--fs-accent), #fff 18%);
+}
+
+.fs-btn:disabled {
+    --fs-face: var(--fs-mid);
+    padding: 0 12px;
+    box-shadow: none;
+    color: color-mix(in srgb, var(--fs-ink), transparent 35%);
+    cursor: default;
+}
+
+/* top bar */
+
+.fs-bar {
+    grid-area: bar;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px 0 14px;
+    background: var(--fs-bar);
+    color: var(--fs-bar-text);
+}
+
+.fs-logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-right: 14px;
+    font: 400 22px/1 var(--fs-pixel);
+}
+
+.fs-logo svg {
+    color: var(--fs-mark);
+}
+
+.fs-file {
+    display: flex;
+    flex: 1;
+    gap: 14px;
+    min-width: 0;
+    padding: 0 10px;
+}
+
+.fs-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fs-size {
+    flex: none;
+    color: var(--fs-mark);
+}
+
+/* stage */
+
+.fs-stage {
+    grid-area: stage;
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    padding: 34px 16px 16px 34px;
+    background: radial-gradient(
+            color-mix(in srgb, var(--fs-mid), transparent 80%) 1px,
+            transparent 1.2px
+        )
+        0 0 / 12px 12px;
+}
+
+.fs-figure {
+    position: relative;
+}
+
+.fs-photo {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.fs-measure {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    color: var(--fs-mid);
+    font-size: 11px;
+}
+
+.fs-measure b {
+    padding: 0 8px;
+    background: var(--fs-stage);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+/* a line with a tick at each end */
+.fs-measure-wide {
+    inset: -24px 0 auto;
+    height: 14px;
+    border: solid var(--fs-mid);
+    border-width: 0 1px;
+    background: linear-gradient(var(--fs-mid), var(--fs-mid)) center / 100% 1px
+        no-repeat;
+}
+
+.fs-measure-high {
+    inset: 0 auto 0 -24px;
+    width: 14px;
+    border: solid var(--fs-mid);
+    border-width: 1px 0;
+    background: linear-gradient(var(--fs-mid), var(--fs-mid)) center / 1px 100%
+        no-repeat;
+}
+
+.fs-measure-high b {
+    padding: 8px 0;
+    writing-mode: vertical-rl;
+    rotate: 180deg;
+}
+
+.fs-note {
+    position: absolute;
+    bottom: 24px;
+    max-width: calc(100% - 32px);
+    padding: 10px 14px;
+    background: var(--fs-accent);
+    clip-path: var(--fs-notch);
+    font-weight: 700;
+    color: var(--fs-on-accent);
+}
+
+.fs-note:empty {
+    display: none;
+}
+
+.fs-dropping .fs-stage {
+    box-shadow: inset 0 0 0 6px var(--fs-accent);
+}
+
+/* dock: the styles and the shut camera, or the camera in parts */
+
+.fs-dock {
+    grid-area: dock;
+    position: relative;
+    min-width: 0;
+    background:
+        linear-gradient(
+                color-mix(in srgb, var(--fs-bar-text), transparent 92%) 1px,
+                transparent 1px
+            )
+            0 0 / 24px 24px,
+        linear-gradient(
+                90deg,
+                color-mix(in srgb, var(--fs-bar-text), transparent 92%) 1px,
+                transparent 1px
+            )
+            0 0 / 24px 24px,
+        var(--fs-bar);
+}
+
+.fs-strip {
+    display: flex;
+    gap: 8px;
+    height: var(--fs-low);
+    margin-right: 168px;
+    overflow-x: auto;
+    padding: 8px;
+    opacity: calc(1 - var(--fs-open) * 3);
+    scrollbar-width: thin;
+    scrollbar-color: var(--fs-mid) transparent;
+}
+
+.fs-open .fs-strip {
+    pointer-events: none;
+}
+
+.fs-shelf {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    height: auto;
+    margin: 0 0 8px;
+    padding: 0;
+    opacity: 1;
+}
+
+.fs-shelf .fs-card canvas {
+    height: 52px;
+}
+
+/* always as tall as the open dock, so the camera can grow over the stage's edge */
+.fs-camera {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: var(--fs-tall);
+    image-rendering: pixelated;
+    pointer-events: none;
+    touch-action: none;
+}
+
+.fs-open .fs-camera {
+    pointer-events: auto;
+}
+
+.fs-opener {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 168px;
+    height: var(--fs-low);
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+
+.fs-open .fs-opener {
+    visibility: hidden;
+}
+
+.fs-opener:focus-visible {
+    outline-color: var(--fs-accent);
+}
+
+.fs-tags {
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--fs-tall);
+    opacity: calc(var(--fs-open) * 3 - 2);
+    pointer-events: none;
+}
+
+.fs-tag {
+    position: absolute;
+    top: 8px;
+    left: var(--fs-x);
+    height: 26px;
+    padding: 0 10px 1px;
+    translate: -50%;
+    border: 0;
+    background: var(--fs-ink);
+    color: var(--fs-pale);
+    font: 400 16.5px/1 var(--fs-pixel);
+    cursor: pointer;
+}
+
+.fs-open .fs-tag {
+    pointer-events: auto;
+}
+
+/* the line down to the part */
+.fs-tag::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: calc(50% - 1px + var(--fs-lean));
+    height: max(0px, calc(var(--fs-y) - 34px));
+    border-left: 2px dotted var(--fs-mid);
+    pointer-events: none;
+}
+
+.fs-tag:hover {
+    background: var(--fs-mid);
+    color: var(--fs-ink);
+}
+
+.fs-tag[aria-pressed='true'] {
+    background: var(--fs-accent);
+    color: var(--fs-on-accent);
+}
+
+.fs-tag[aria-pressed='true']::after {
+    border-color: var(--fs-accent);
+}
+
+.fs-tag:focus-visible {
+    outline-color: var(--fs-bar-text);
+    outline-offset: 0;
+}
+
+.fs-card {
+    flex: 0 0 116px;
+    padding: 4px;
+    border: 0;
+    background: var(--fs-ink);
+    clip-path: var(--fs-notch);
+    color: var(--fs-pale);
+    font: 500 12px/1 var(--fs-text);
+    cursor: pointer;
+}
+
+.fs-card canvas {
+    display: block;
+    width: 100%;
+    height: 68px;
+    object-fit: cover;
+}
+
+.fs-card span {
+    display: block;
+    padding: 7px 0 4px;
+}
+
+.fs-card:hover {
+    background: var(--fs-bar);
+    color: var(--fs-bar-text);
+}
+
+.fs-card[aria-pressed='true'] {
+    background: var(--fs-accent);
+    color: var(--fs-on-accent);
+    font-weight: 700;
+}
+
+.fs-card:focus-visible {
+    outline-color: var(--fs-white);
+    outline-offset: -4px;
+}
+
+/* panel */
+
+.fs-panel {
+    grid-area: panel;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden auto;
+    background: var(--fs-pale);
+    scrollbar-width: thin;
+    scrollbar-color: var(--fs-mid) transparent;
+}
+
+/* a fixed width, so nothing reflows while the panel slides out */
+.fs-inner {
+    width: 312px;
+}
+
+.fs-shut {
+    width: calc(100% - 24px);
+    margin: 4px 12px 12px;
+}
+
+.fs-sub {
+    font: 400 16.5px/1 var(--fs-pixel);
+}
+
+.fs-over {
+    margin-top: 10px;
+}
+
+.fs-facts {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: 8px;
+    margin: 4px 0 14px;
+}
+
+.fs-facts dd {
+    overflow-wrap: anywhere;
+    font-weight: 700;
+}
+
+.fs-chart {
+    display: block;
+    width: 100%;
+    height: 108px;
+    padding: 12px 12px 14px;
+    background: #14191c;
+    image-rendering: pixelated;
+}
+
+.fs-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 28px;
+    padding-left: 12px;
+    background: var(--fs-mid);
+}
+
+.fs-head h2 {
+    font: 400 16.5px/1 var(--fs-pixel);
+}
+
+.fs-reset {
+    height: 100%;
+    padding: 0 12px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: 500 11px/1 var(--fs-text);
+    cursor: pointer;
+}
+
+.fs-reset:hover {
+    background: var(--fs-bar);
+    color: var(--fs-bar-text);
+}
+
+.fs-body {
+    padding: 8px 12px 12px;
+}
+
+.fs-set {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+}
+
+.fs-set:disabled {
+    opacity: 0.4;
+}
+
+.fs-row {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr) 34px;
+    align-items: center;
+    gap: 8px;
+    height: 27px;
+}
+
+.fs-value {
+    font-weight: 700;
+    text-align: right;
+}
+
+.fs-keys {
+    display: flex;
+    padding: 4px 0;
+}
+
+.fs-key {
+    flex: 1;
+    height: 30px;
+    padding-inline: 4px !important;
+}
+
+.fs-key + .fs-key {
+    margin-left: -2px;
+}
+
+.fs-range {
+    appearance: none;
+    width: 100%;
+    height: 27px;
+    background: none;
+    cursor: pointer;
+    touch-action: pan-y;
+}
+
+.fs-range::-webkit-slider-runnable-track {
+    height: 8px;
+    border: 2px solid var(--fs-ink);
+    background: linear-gradient(
+        90deg,
+        var(--fs-white) var(--fs-from),
+        var(--fs-accent) var(--fs-from) var(--fs-to),
+        var(--fs-white) var(--fs-to)
+    );
+}
+
+.fs-range::-moz-range-track {
+    box-sizing: border-box;
+    height: 8px;
+    border: 2px solid var(--fs-ink);
+    background: linear-gradient(
+        90deg,
+        var(--fs-white) var(--fs-from),
+        var(--fs-accent) var(--fs-from) var(--fs-to),
+        var(--fs-white) var(--fs-to)
+    );
+}
+
+.fs-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 12px;
+    height: 20px;
+    margin-top: -8px;
+    border: 2px solid var(--fs-ink);
+    background: var(--fs-pale);
+    box-shadow:
+        inset 2px 2px var(--fs-white),
+        inset -2px -2px var(--fs-mid);
+}
+
+.fs-range::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 12px;
+    height: 20px;
+    border: 2px solid var(--fs-ink);
+    border-radius: 0;
+    background: var(--fs-pale);
+    box-shadow:
+        inset 2px 2px var(--fs-white),
+        inset -2px -2px var(--fs-mid);
+}
+
+.fs-range:focus-visible {
+    outline-color: var(--fs-ink);
+    outline-offset: 0;
+}
+
+/* phones: the photo on top, the panel scrolls below */
+
+@media (max-width: 760px) {
+    #app {
+        --fs-low: 92px;
+        --fs-tall: 168px;
+        grid-template:
+            48px minmax(0, 1fr) calc(
+                var(--fs-low) + (var(--fs-tall) - var(--fs-low)) *
+                    var(--fs-open)
+            )
+            calc(38dvh * var(--fs-open)) / minmax(0, 1fr);
+        grid-template-areas: 'bar' 'stage' 'dock' 'panel';
+    }
+
+    .fs-strip:not(.fs-shelf) {
+        margin-right: 112px;
+    }
+
+    .fs-opener {
+        width: 112px;
+    }
+
+    .fs-inner {
+        width: 100%;
+    }
+
+    /* too narrow for pointers, so the labels become a row of tabs */
+    .fs-tags {
+        display: flex;
+        height: 32px;
+    }
+
+    .fs-tag {
+        position: static;
+        flex: 1;
+        height: 32px;
+        padding: 0;
+        translate: none;
+        font-size: 11px;
+    }
+
+    .fs-tag::after {
+        display: none;
+    }
+
+    .fs-logo span,
+    .fs-title,
+    .fs-btn:not(.fs-key) span {
+        display: none;
+    }
+
+    .fs-logo {
+        margin-right: 4px;
+    }
+
+    .fs-stage {
+        padding: 30px 8px 8px 30px;
+    }
+
+    .fs-card {
+        flex-basis: 84px;
+    }
+
+    .fs-card canvas {
+        height: 48px;
+    }
+
+    .fs-row {
+        height: 36px;
+    }
+
+    .fs-range {
+        height: 36px;
+    }
+}
