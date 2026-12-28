@@ -2,6 +2,9 @@
 
 import { button, el, pen } from './dom.ts';
 import type { FinishName } from './finish.ts';
+import { MOST_TILT, type Frame, type Shape } from './frame.ts';
+import { icon, type IconName } from './icons.ts';
+import { keyRow } from './keys.ts';
 import { START, type Dial, type Look } from './look.ts';
 import type { PartName } from './model.ts';
 import type { Photo } from './photo.ts';
@@ -11,9 +14,24 @@ import { ORIGINAL, styleOf } from './styles.ts';
 /** `done` is false while a slider is still being dragged */
 export type Change = (part: Partial<Look>, done: boolean) => void;
 
+/** what the body's menu can do to the photo */
+export interface Handling {
+    turn(quarters: number): void;
+    flip(way: 'across' | 'down'): void;
+    shape(shape: Shape): void;
+    /** `done` is false while the level is still being dragged */
+    tilt(degrees: number, done: boolean): void;
+    /** starts or stops drawing a line to level by */
+    level(on: boolean): void;
+    startOver(): void;
+}
+
 export interface Panel {
     node: HTMLElement;
     sync(look: Look): void;
+    frame(frame: Frame): void;
+    /** the line is drawn, or given up */
+    levelled(): void;
     /** shows a part's menu; null once the camera is shut */
     hold(part: PartName | null): void;
     describe(photo: Photo): void;
@@ -59,28 +77,6 @@ function slider(
     return { node, sync: (look) => show(look[dial]) };
 }
 
-/** a row of keys where one is always pressed in */
-function keyRow<T>(
-    name: string,
-    options: [T, string][],
-    pick: (value: T) => void,
-): { node: HTMLElement; press(value: T): void } {
-    const keys = options.map(([value, text]) => ({
-        value,
-        node: button(text, () => pick(value), 'fs-btn fs-key'),
-    }));
-    const node = el('div', 'fs-keys', ...keys.map((k) => k.node));
-    node.setAttribute('role', 'group');
-    node.setAttribute('aria-label', name);
-    return {
-        node,
-        press: (value) => {
-            for (const k of keys)
-                k.node.setAttribute('aria-pressed', String(k.value === value));
-        },
-    };
-}
-
 function choice<K extends 'grain' | 'format'>(
     name: string,
     key: K,
@@ -118,12 +114,27 @@ function section(
     );
 }
 
+/** a file's name on one line; a long one loses its end but keeps its type */
+function fileName(name: string): HTMLElement {
+    const dot = name.lastIndexOf('.');
+    const at = dot > 0 ? dot : name.length;
+    const node = el(
+        'span',
+        'fs-name',
+        el('span', '', name.slice(0, at)),
+        name.slice(at),
+    );
+    node.title = name;
+    return node;
+}
+
 /** `strip` holds the styles, for the filter's menu */
 export function buildPanel(
     strip: HTMLElement,
     change: Change,
     close: () => void,
     wear: (finish: FinishName) => void,
+    handling: Handling,
 ): Panel {
     const canvas = el('canvas', 'fs-chart');
     canvas.width = TONES * 4;
@@ -185,6 +196,59 @@ export function buildPanel(
         controls[part].map((c) => c.node);
     const styleBody = el('fieldset', 'fs-set', ...nodes('filter'));
     const facts = el('dl', 'fs-facts');
+    const shape = keyRow<Shape>(
+        'Crop shape',
+        [
+            ['free', 'Free'],
+            ['1:1', '1:1'],
+            ['4:5', '4:5'],
+            ['3:2', '3:2'],
+            ['16:9', '16:9'],
+        ],
+        handling.shape,
+    );
+    shape.node.title = 'Press a shape again to stand it on its side';
+    const moves = el(
+        'div',
+        'fs-keys',
+        ...(
+            [
+                ['left', 'Turn left', () => handling.turn(-1)],
+                ['right', 'Turn right', () => handling.turn(1)],
+                ['across', 'Flip left to right', () => handling.flip('across')],
+                ['down', 'Flip top to bottom', () => handling.flip('down')],
+            ] satisfies [IconName, string, () => void][]
+        ).map(([name, text, act]) => {
+            const node = button('', act, 'fs-btn fs-key');
+            node.append(icon(name));
+            node.setAttribute('aria-label', text);
+            node.title = text;
+            return node;
+        }),
+    );
+    const tilt = el('input', 'fs-level');
+    tilt.type = 'range';
+    tilt.min = String(-MOST_TILT);
+    tilt.max = String(MOST_TILT);
+    tilt.step = '0.1';
+    tilt.title = 'Double-click to reset';
+    const tiltValue = el('output', 'fs-value');
+    tilt.addEventListener('input', () =>
+        handling.tilt(tilt.valueAsNumber, false),
+    );
+    tilt.addEventListener('change', () =>
+        handling.tilt(tilt.valueAsNumber, true),
+    );
+    tilt.addEventListener('dblclick', () => handling.tilt(0, true));
+    const setLevelling = (on: boolean): void => {
+        levelKey.setAttribute('aria-pressed', String(on));
+        handling.level(on);
+    };
+    const levelKey = button(
+        'Draw along the horizon',
+        () => setLevelling(levelKey.getAttribute('aria-pressed') !== 'true'),
+        'fs-btn fs-key fs-horizon',
+    );
     const finish = keyRow<FinishName>(
         'Finish',
         [
@@ -224,10 +288,17 @@ export function buildPanel(
             'Body',
             [],
             change,
+            el('h3', 'fs-sub', 'Crop'),
+            shape.node,
+            el('h3', 'fs-sub', 'Level'),
+            el('label', 'fs-row', el('span', '', 'Tilt'), tilt, tiltValue),
+            levelKey,
+            el('h3', 'fs-sub', 'Turn and flip'),
+            moves,
             facts,
             el('h3', 'fs-sub', 'Finish'),
             finish.node,
-            button('Start over', () => change(START, true), 'fs-btn fs-over'),
+            button('Start over', handling.startOver, 'fs-btn fs-over'),
         ),
     };
 
@@ -253,14 +324,21 @@ export function buildPanel(
         },
         hold: (part) => {
             node.inert = !part;
+            if (part !== 'body') setLevelling(false);
             if (!part) return;
             for (const [name, menu] of Object.entries(menus))
                 menu.hidden = name !== part;
         },
+        frame: (frame) => {
+            shape.press(frame.shape);
+            tilt.value = String(frame.tilt);
+            tiltValue.textContent = `${frame.tilt.toFixed(1).replace('-', '−')}°`;
+        },
+        levelled: () => setLevelling(false),
         wear: finish.press,
         describe: (photo) => {
             const rows = [
-                ['File', photo.name],
+                ['File', fileName(photo.name)],
                 ['Width', `${photo.width} px`],
                 ['Height', `${photo.height} px`],
             ] as const;

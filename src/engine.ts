@@ -1,0 +1,416 @@
+// The engine: develops the photo on the graphics card, at whatever size and place is on show
+
+import source from './develop.glsl?raw';
+import { CRYSTAL, PATCH, TONE_STEPS } from './grain.ts';
+import { framed, type Frame, type Size } from './frame.ts';
+import type { Format, Look } from './look.ts';
+import { rampOf, type Levels } from './preview.ts';
+import { ORIGINAL, styleOf } from './styles.ts';
+
+/** the part of the framed picture on show */
+export interface View {
+    /** its top left corner, in picture pixels */
+    x: number;
+    y: number;
+    /** picture pixels to each one drawn */
+    scale: number;
+    /** the size to draw at */
+    width: number;
+    height: number;
+}
+
+export interface Subject {
+    /** the photo's true size, whatever the copies are */
+    width: number;
+    height: number;
+    full: ImageBitmap | HTMLCanvasElement;
+    /** a smaller copy, for when the whole photo is on show */
+    stage: HTMLCanvasElement;
+    levels: Levels;
+}
+
+export interface Engine {
+    /** a look of null shows the photo untouched */
+    draw(
+        subject: Subject,
+        frame: Frame,
+        view: View,
+        look: Look | null,
+        back: [number, number, number],
+    ): void;
+    /** the framed picture `long` pixels on its long side, a piece at a time; `onPart` hears 0-1 */
+    print(
+        subject: Subject,
+        frame: Frame,
+        look: Look,
+        long: number,
+        onPart: (done: number) => void,
+    ): Promise<HTMLCanvasElement>;
+    /** hands over the grain once it has grown */
+    load(grain: Uint8Array<ArrayBuffer>): void;
+}
+
+/** how much coarser each film looks than 35mm once enlarged to the same size */
+const ENLARGED: Record<Format, number> = {
+    '16mm': 2.2,
+    '35mm': 1,
+    '120': 0.55,
+};
+
+const VERTEX = `#version 300 es
+void main() {
+    vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const KINDS = { film: 1, speckle: 2, dither: 3 } as const;
+
+/** a texture, and the picture in it now */
+interface Held {
+    texture: WebGLTexture;
+    image: Subject['full'] | null;
+    /** how wide it really is, once made to fit */
+    width: number;
+}
+
+type Settings = Record<string, number | [number, number]>;
+
+/** pieces this big, in pixels, when saving */
+const PIECE = 2048;
+
+/** every number the shader needs for a look, by its name there */
+export function settingsOf(
+    { width, height }: Size,
+    levels: Levels,
+    look: Look | null,
+): Settings {
+    const style = look ? styleOf(look.style) : ORIGINAL;
+    const long = Math.max(width, height);
+    const film = look?.grain === 'film';
+    // thousandths of the picture's long side, so every size of it matches
+    const share =
+        0.1 *
+        10 ** ((look?.size ?? 0) / 100) *
+        (film ? ENLARGED[look.format] : 1);
+    const crystal = Math.max(0.5, (share * long) / 1000);
+    return {
+        uGain: 2 ** ((look?.exposure ?? 0) / 50 / 2.2),
+        uContrast: 1 + (look?.contrast ?? 0) / 100,
+        uLift: (look?.shadows ?? 0) / 200,
+        uPull: (look?.highlights ?? 0) / 200,
+        uWarm: (look?.warmth ?? 0) / 500,
+        uSaturation: 1 + (look?.saturation ?? 0) / 100,
+        uLevels: [levels.low, levels.high],
+        uShift: (look?.shift ?? 0) / 200,
+        uStrength: (look?.strength ?? 0) / 100,
+        uKeep: style.keep,
+        uKeepReds: style.keepReds,
+        uAmount: (look?.amount ?? 0) / 100,
+        uRough: film ? look.roughness / 100 : 0,
+        uStray: film && !style.oneLayer ? look.colour / 160 : 0,
+        uTexels: CRYSTAL / crystal,
+        uCrystal: crystal,
+        uCell: Math.max(
+            1,
+            Math.round(((1 + (look?.size ?? 0) / 20) * long) / 1000),
+        ),
+    };
+}
+
+/** null when the browser has no WebGL 2; `onReady` asks for a fresh drawing */
+export function buildEngine(
+    canvas: HTMLCanvasElement,
+    onReady: () => void,
+): Engine | null {
+    const found = canvas.getContext('webgl2', {
+        alpha: false,
+        antialias: false,
+        depth: false,
+    });
+    if (!found) return null;
+    const gl = found;
+
+    let grain: Uint8Array<ArrayBuffer> | null = null;
+    let program: WebGLProgram;
+    let places: Map<string, WebGLUniformLocation | null>;
+    /** the whole photo and its smaller copy, so going up close is instant */
+    let photos: Record<'full' | 'stage', Held>;
+    let rampTexture: WebGLTexture;
+    let grainTexture: WebGLTexture;
+    let heldRamp = '';
+    let hasGrain = false;
+
+    const place = (name: string): WebGLUniformLocation | null => {
+        if (!places.has(name))
+            places.set(name, gl.getUniformLocation(program, name));
+        return places.get(name)!;
+    };
+    const flat = (unit: number, texture: WebGLTexture): void => {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+    };
+
+    function compile(kind: number, text: string): WebGLShader {
+        const shader = gl.createShader(kind)!;
+        gl.shaderSource(shader, text);
+        gl.compileShader(shader);
+        if (
+            !gl.getShaderParameter(shader, gl.COMPILE_STATUS) &&
+            !gl.isContextLost()
+        )
+            throw new Error(gl.getShaderInfoLog(shader) ?? 'bad shader');
+        return shader;
+    }
+
+    function setUp(): void {
+        program = gl.createProgram();
+        gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
+        gl.attachShader(program, compile(gl.FRAGMENT_SHADER, source));
+        gl.linkProgram(program);
+        gl.useProgram(program);
+        places = new Map();
+        photos = {
+            full: { texture: gl.createTexture(), image: null, width: 1 },
+            stage: { texture: gl.createTexture(), image: null, width: 1 },
+        };
+        rampTexture = gl.createTexture();
+        grainTexture = gl.createTexture();
+        heldRamp = '';
+        hasGrain = false;
+
+        for (const texture of [
+            photos.full.texture,
+            photos.stage.texture,
+            rampTexture,
+        ]) {
+            flat(0, texture);
+            for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+                gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        }
+        gl.uniform1i(place('uPhoto'), 0);
+        gl.uniform1i(place('uRamp'), 1);
+        gl.uniform1i(place('uGrain'), 2);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        sowGrain();
+    }
+
+    function sowGrain(): void {
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, grainTexture);
+        if (!grain) return;
+        gl.texStorage3D(
+            gl.TEXTURE_2D_ARRAY,
+            Math.log2(PATCH) + 1,
+            gl.RG8,
+            PATCH,
+            PATCH,
+            TONE_STEPS,
+        );
+        gl.texSubImage3D(
+            gl.TEXTURE_2D_ARRAY,
+            0,
+            0,
+            0,
+            0,
+            PATCH,
+            PATCH,
+            TONE_STEPS,
+            gl.RG,
+            gl.UNSIGNED_BYTE,
+            grain,
+        );
+        // smaller copies average the grain, just as shrinking the photo would
+        gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+        gl.texParameteri(
+            gl.TEXTURE_2D_ARRAY,
+            gl.TEXTURE_MIN_FILTER,
+            gl.LINEAR_MIPMAP_LINEAR,
+        );
+        hasGrain = true;
+    }
+
+    function holdPhoto(which: 'full' | 'stage', image: Subject['full']): void {
+        const held = photos[which];
+        flat(0, held.texture);
+        if (held.image === image) return;
+        const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+        const over = Math.max(image.width, image.height) / most;
+        let fits: Subject['full'] = image;
+        if (over > 1) {
+            fits = document.createElement('canvas');
+            fits.width = Math.floor(image.width / over);
+            fits.height = Math.floor(image.height / over);
+            fits.getContext('2d')?.drawImage(
+                image,
+                0,
+                0,
+                fits.width,
+                fits.height,
+            );
+        }
+        gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            fits,
+        );
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(
+            gl.TEXTURE_2D,
+            gl.TEXTURE_MIN_FILTER,
+            gl.LINEAR_MIPMAP_LINEAR,
+        );
+        held.width = fits.width;
+        held.image = image;
+    }
+
+    function holdRamp(look: Look | null): void {
+        flat(1, rampTexture);
+        const style = look ? styleOf(look.style) : ORIGINAL;
+        if (heldRamp === style.id) return;
+        const inks = Uint8Array.from(rampOf(style), (v) => Math.round(v * 255));
+        gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGB,
+            256,
+            1,
+            0,
+            gl.RGB,
+            gl.UNSIGNED_BYTE,
+            inks,
+        );
+        heldRamp = style.id;
+    }
+
+    /** draws to whatever is bound; `up` is false when rows should run downwards */
+    function develop(
+        subject: Subject,
+        frame: Frame,
+        view: View,
+        look: Look | null,
+        up: boolean,
+    ): void {
+        gl.viewport(0, 0, view.width, view.height);
+        const picture = framed(subject, frame);
+        // the smaller copy will do until we need more detail than it has
+        const which =
+            view.scale < subject.width / subject.stage.width ? 'full' : 'stage';
+        holdPhoto(which, subject[which]);
+        holdRamp(look);
+
+        const kind =
+            look && look.amount > 0 && (hasGrain || look.grain === 'dither')
+                ? KINDS[look.grain]
+                : 0;
+        gl.uniform1i(place('uKind'), kind);
+        gl.uniformMatrix2fv(place('uTurn'), false, picture.turn);
+        const settings: Settings = {
+            ...settingsOf(picture, subject.levels, look),
+            uSize: [subject.width, subject.height],
+            uFrom: picture.from,
+            uCorner: [view.x, view.y],
+            uScale: view.scale,
+            uHigh: up ? view.height : 0,
+            uUp: up ? -1 : 1,
+            uPhotoLod: Math.max(
+                0,
+                Math.log2((view.scale * photos[which].width) / subject.width),
+            ),
+        };
+        for (const [name, value] of Object.entries(settings))
+            if (typeof value === 'number') gl.uniform1f(place(name), value);
+            else gl.uniform2f(place(name), ...value);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => {
+        setUp();
+        onReady();
+    });
+    setUp();
+
+    return {
+        load: (grown) => {
+            grain = grown;
+            if (gl.isContextLost()) return;
+            sowGrain();
+            onReady();
+        },
+        draw: (subject, frame, view, look, back) => {
+            if (gl.isContextLost()) return;
+            if (canvas.width !== view.width) canvas.width = view.width;
+            if (canvas.height !== view.height) canvas.height = view.height;
+            gl.uniform3f(place('uBack'), ...back);
+            develop(subject, frame, view, look, true);
+        },
+        print: async (subject, frame, look, long, onPart) => {
+            const picture = framed(subject, frame);
+            const scale = Math.max(
+                1,
+                Math.max(picture.width, picture.height) / long,
+            );
+            const paper = document.createElement('canvas');
+            paper.width = Math.max(1, Math.round(picture.width / scale));
+            paper.height = Math.max(1, Math.round(picture.height / scale));
+            const ctx = paper.getContext('2d');
+            if (!ctx) throw new Error('no paper');
+            const across = Math.ceil(paper.width / PIECE);
+            const down = Math.ceil(paper.height / PIECE);
+            for (let i = 0; i < across * down; i++) {
+                if (gl.isContextLost()) throw new Error('lost the engine');
+                const x = (i % across) * PIECE;
+                const y = Math.floor(i / across) * PIECE;
+                const width = Math.min(PIECE, paper.width - x);
+                const height = Math.min(PIECE, paper.height - y);
+                const piece = new ImageData(width, height);
+
+                const target = gl.createFramebuffer();
+                const store = gl.createRenderbuffer();
+                gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+                gl.bindRenderbuffer(gl.RENDERBUFFER, store);
+                gl.renderbufferStorage(
+                    gl.RENDERBUFFER,
+                    gl.RGBA8,
+                    width,
+                    height,
+                );
+                gl.framebufferRenderbuffer(
+                    gl.FRAMEBUFFER,
+                    gl.COLOR_ATTACHMENT0,
+                    gl.RENDERBUFFER,
+                    store,
+                );
+                develop(
+                    subject,
+                    frame,
+                    { x: x * scale, y: y * scale, scale, width, height },
+                    look,
+                    false,
+                );
+                gl.readPixels(
+                    0,
+                    0,
+                    width,
+                    height,
+                    gl.RGBA,
+                    gl.UNSIGNED_BYTE,
+                    new Uint8Array(piece.data.buffer),
+                );
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                gl.deleteFramebuffer(target);
+                gl.deleteRenderbuffer(store);
+
+                ctx.putImageData(piece, x, y);
+                onPart((i + 1) / (across * down));
+                // lets the page breathe between pieces
+                await new Promise((next) => setTimeout(next));
+            }
+            return paper;
+        },
+    };
+}

@@ -9,6 +9,8 @@ export interface Style {
     keep: number;
     /** how much of its reds survive on top of that, 0-1 */
     keepReds: number;
+    /** black and white film has one layer, so its grain has no colour */
+    oneLayer?: boolean;
 }
 
 /** the photo as it was shot */
@@ -94,6 +96,7 @@ export const STYLES: Style[] = [
         ],
         keep: 0,
         keepReds: 0,
+        oneLayer: true,
     },
 ];
 

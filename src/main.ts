@@ -5,25 +5,68 @@ import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './style.css';
 import { button, el } from './dom.ts';
-import { lastFinish, wearFinish, type FinishName } from './finish.ts';
+import { buildDrop } from './drop.ts';
+import {
+    FINISHES,
+    lastFinish,
+    rgbOf,
+    wearFinish,
+    type FinishName,
+} from './finish.ts';
+import { framed, MOST_TILT, shaped, WHOLE, type Frame } from './frame.ts';
+import { startHistory } from './history.ts';
 import { icon, type IconName } from './icons.ts';
 import { START, type Look } from './look.ts';
 import { buildCamera } from './camera.ts';
+import { buildEngine } from './engine.ts';
 import { buildPanel } from './panel.ts';
 import { openPhoto, testCard, type Photo } from './photo.ts';
 import { paint } from './preview.ts';
+import { buildSave } from './save.ts';
 import { buildStage } from './stage.ts';
 import { buildStrip } from './strip.ts';
 
 let photo = testCard();
 let look: Look = { ...START };
-/** the look as it was last settled, before any slider now being dragged */
-let settled = look;
-const past: Look[] = [];
+let frame: Frame = WHOLE;
+let history = startHistory({ look, frame });
+let back: [number, number, number] = [0, 0, 0];
+/** the photo being exported, which must stay open until it's done */
+let saving: Photo | null = null;
 let comparing = false;
 let due = 0;
 
-const stage = buildStage();
+const stage = buildStage({
+    move: () => {
+        closeKey.setAttribute('aria-pressed', String(stage.isClose()));
+        const percent = `${Math.round(stage.zoom() * 100)}%`;
+        zoomText.textContent = percent;
+        closeKey.setAttribute('aria-label', `Zoom, ${percent}`);
+        redraw();
+    },
+    frame: (next, done) => reframe(next, done),
+    levelled: (slope) => {
+        panel.levelled();
+        if (slope !== null) tilt(frame.tilt - slope, true);
+    },
+});
+const engine = buildEngine(stage.canvas, () => redraw());
+const grower = new Worker(new URL('./grain.worker.ts', import.meta.url), {
+    type: 'module',
+});
+/** settles once the film has grown, so nothing is saved without its grain */
+const grown = new Promise<void>((resolve, reject) => {
+    grower.addEventListener(
+        'message',
+        (e: MessageEvent<Uint8Array<ArrayBuffer>>) => {
+            engine?.load(e.data);
+            grower.terminate();
+            resolve();
+        },
+    );
+    grower.addEventListener('error', reject);
+});
+grown.catch(() => stage.say("The grain didn't load. Try refreshing."));
 const strips = ['fs-strip', 'fs-strip fs-shelf'].map((className) =>
     buildStrip((style) => change({ style }, true), className),
 );
@@ -36,26 +79,42 @@ const panel = buildPanel(
     (part, done) => change(part, done),
     () => camera.close(),
     (finish) => wear(finish),
+    {
+        turn: (quarters) => stage.turn(quarters),
+        flip: (way) => stage.flip(way),
+        shape: (shape) => reframe(shaped(photo, frame, shape), true),
+        tilt: (degrees, done) => tilt(degrees, done),
+        level: (on) => stage.setLevelling(on),
+        startOver: () => {
+            look = { ...START };
+            reframe(WHOLE, true);
+        },
+    },
 );
 const app = document.querySelector<HTMLElement>('#app')!;
 const camera = buildCamera(
     dockStrip,
-    (part) => panel.hold(part),
+    (part) => {
+        panel.hold(part);
+        stage.setFraming(part === 'body');
+        closeKey.disabled = part === 'body';
+    },
     (openness) => app.style.setProperty('--fs-open', openness.toFixed(4)),
 );
 
 function wear(finish: FinishName): void {
     wearFinish(finish);
+    back = rgbOf(FINISHES[finish].stage).map((v) => v / 255) as typeof back;
     panel.wear(finish);
     camera.wear(finish);
+    redraw();
 }
 
 function redraw(): void {
     due ||= requestAnimationFrame(() => {
         due = 0;
-        const { image, tones } = paint(photo.stage, photo.levels, look, true);
-        stage.draw(comparing ? photo.stage : image);
-        panel.chart(look, tones);
+        engine?.draw(photo, frame, stage.view(), comparing ? null : look, back);
+        panel.chart(look, paint(photo.sample, photo.levels, look).tones);
     });
 }
 
@@ -66,33 +125,76 @@ function change(part: Partial<Look>, done: boolean): void {
     redraw();
 }
 
+function reframe(next: Frame, done: boolean): void {
+    frame = next;
+    stage.reframe(frame);
+    panel.frame(frame);
+    if (done) settle();
+}
+
+function tilt(degrees: number, done: boolean): void {
+    const held = Math.min(MOST_TILT, Math.max(-MOST_TILT, degrees));
+    reframe({ ...frame, tilt: Math.round(held * 10) / 10 }, done);
+}
+
+/** a change is finished, so it joins the history */
 function settle(): void {
-    if (JSON.stringify(look) !== JSON.stringify(settled)) past.push(settled);
-    settled = look;
+    history.add({ look, frame });
     sync();
 }
 
 function sync(): void {
     panel.sync(look);
+    panel.frame(frame);
     camera.sync(look);
     for (const strip of strips) {
         strip.sync(look);
-        strip.draw(photo, look);
+        strip.draw(photo, look, frame);
     }
-    undoKey.disabled = past.length === 0;
+    save.sync();
+    syncHistory();
 }
 
-function undo(): void {
-    const last = past.pop();
-    if (!last) return;
-    look = settled = last;
+/** undo, redo, or any step in the list */
+function go(to: number): void {
+    const edit = history.go(to);
+    if (!edit) return;
+    ({ look, frame } = edit);
+    stage.reframe(frame);
     sync();
-    redraw();
+}
+
+/** gives a photo's memory back at once */
+function letGo({ full }: Photo): void {
+    if (full instanceof ImageBitmap) full.close();
+}
+
+/** the picture as it is now, even if the page moves on to another */
+async function print(
+    long: number,
+    onPart: (done: number) => void,
+): Promise<HTMLCanvasElement> {
+    if (!engine) throw new Error('no engine');
+    const [ours, framing, looks] = [photo, frame, look];
+    saving = ours;
+    try {
+        await grown;
+        return await engine.print(ours, framing, looks, long, onPart);
+    } finally {
+        saving = null;
+        if (photo !== ours) letGo(ours);
+        redraw();
+    }
 }
 
 function show(next: Photo): void {
+    if (photo !== next) {
+        if (photo !== saving) letGo(photo);
+        frame = WHOLE;
+    }
     photo = next;
-    stage.show(photo);
+    history = startHistory({ look, frame });
+    stage.show(photo.name, photo, frame);
     panel.describe(photo);
     const millions = (photo.width * photo.height) / 1e6;
     title.textContent = photo.name;
@@ -132,12 +234,81 @@ picker.addEventListener('change', () => {
 
 const title = el('span', 'fs-title');
 const size = el('span', 'fs-size');
-const undoKey = key('undo', 'Undo', undo);
+const undoKey = key('undo', 'Undo', () => go(history.at - 1));
+const redoKey = key('redo', 'Redo', () => go(history.at + 1));
+
+/** the button carries the pile itself: a plate for each change, hollow once undone */
+const pile = el('i', 'fs-pile');
+const historyKey = button('', () => historyDrop.toggle());
+historyKey.append(pile, el('span', '', 'History'));
+const list = el('ol', 'fs-steps');
+const historyDrop = buildDrop(historyKey, 'History', [list], () =>
+    // it has no size until it shows
+    requestAnimationFrame(() =>
+        list
+            .querySelector('[aria-current]')
+            ?.scrollIntoView({ block: 'nearest' }),
+    ),
+);
+
+const PLATES = 5;
+
+function syncHistory(): void {
+    const { steps, at } = history;
+    undoKey.disabled = at === 0;
+    redoKey.disabled = at === steps.length - 1;
+    historyKey.setAttribute(
+        'aria-label',
+        `History, ${at} of ${steps.length - 1} changes`,
+    );
+    // the plates nearest to where we stand, newest on top
+    const from = Math.max(1, Math.min(at - PLATES + 2, steps.length - PLATES));
+    pile.replaceChildren(
+        ...Array.from({ length: PLATES }, (_, i) => {
+            const step = from + PLATES - 1 - i;
+            return el(
+                'i',
+                step >= steps.length
+                    ? 'fs-none'
+                    : step > at
+                      ? 'fs-undone'
+                      : step === at
+                        ? 'fs-now'
+                        : '',
+            );
+        }),
+    );
+    list.replaceChildren(
+        ...steps
+            .map((step, i) => {
+                const node = button(
+                    '',
+                    () => go(i),
+                    i > at ? 'fs-step fs-undone' : 'fs-step',
+                );
+                node.append(el('b', '', step.name), el('em', '', step.value));
+                if (i === at) node.setAttribute('aria-current', 'step');
+                return el('li', '', node);
+            })
+            .reverse(),
+    );
+}
+
+const closeKey = key('loupe', '100%', () => stage.toggleClose(), 'fs-zoom');
+closeKey.title = 'Click for true size, scroll on the photo to zoom';
+const zoomText = closeKey.querySelector('span')!;
 const compareKey = key('compare', 'Compare', () => {});
 compareKey.title = 'Hold to see the original';
-const exportKey = key('save', 'Export', () => {}, 'fs-main');
-exportKey.disabled = true;
-exportKey.title = 'Not built yet';
+const save = buildSave(
+    () => ({ ...framed(photo, frame), name: photo.name }),
+    print,
+);
+const exportDrop = buildDrop(
+    key('save', 'Export', () => exportDrop.toggle(), 'fs-main'),
+    'Export',
+    save.nodes,
+    save.sync,
+);
 
 const compare = (on: boolean): void => {
     if (comparing === on) return;
@@ -154,15 +325,17 @@ compareKey.addEventListener('keyup', () => compare(false));
 compareKey.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') camera.close();
-    if (
-        (e.ctrlKey || e.metaKey) &&
-        !e.shiftKey &&
-        e.key.toLowerCase() === 'z'
-    ) {
-        e.preventDefault();
-        undo();
+    if (e.key === 'Escape') {
+        const dropped = [historyDrop, exportDrop].map((drop) => drop.close());
+        if (!dropped.includes(true)) camera.close();
     }
+    if (!e.ctrlKey && !e.metaKey) return;
+    const letter = e.key.toLowerCase();
+    const back = letter === 'z' && !e.shiftKey;
+    const on = letter === 'y' || (letter === 'z' && e.shiftKey);
+    if (!back && !on) return;
+    e.preventDefault();
+    go(history.at + (back ? -1 : 1));
 });
 window.addEventListener('dragover', (e) => {
     e.preventDefault();
@@ -186,8 +359,11 @@ app.append(
         key('open', 'Open', () => picker.click()),
         el('div', 'fs-file', title, size),
         undoKey,
+        redoKey,
+        historyDrop.node,
+        closeKey,
         compareKey,
-        exportKey,
+        exportDrop.node,
     ),
     stage.node,
     camera.node,
@@ -195,3 +371,5 @@ app.append(
 );
 panel.hold(null);
 show(photo);
+if (!engine)
+    stage.say('This browser is missing WebGL 2, which draws the photo.');

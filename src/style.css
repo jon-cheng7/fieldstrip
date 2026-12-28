@@ -94,7 +94,9 @@ body {
 }
 
 .fs-main,
-.fs-key[aria-pressed='true'] {
+.fs-key[aria-pressed='true'],
+.fs-tool[aria-pressed='true'],
+.fs-way[aria-pressed='true'] {
     --fs-face: var(--fs-accent);
     --fs-lit: color-mix(in srgb, var(--fs-accent), #fff 45%);
     --fs-shade: var(--fs-accent-dark);
@@ -102,7 +104,9 @@ body {
 }
 
 .fs-main:hover,
-.fs-key[aria-pressed='true']:hover {
+.fs-key[aria-pressed='true']:hover,
+.fs-tool[aria-pressed='true']:hover,
+.fs-way[aria-pressed='true']:hover {
     --fs-face: color-mix(in srgb, var(--fs-accent), #fff 18%);
 }
 
@@ -118,6 +122,8 @@ body {
 
 .fs-bar {
     grid-area: bar;
+    position: relative;
+    z-index: 2;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -157,6 +163,103 @@ body {
     color: var(--fs-mark);
 }
 
+/* panels that drop from the bar */
+
+.fs-dropper {
+    position: relative;
+}
+
+.fs-drop {
+    position: absolute;
+    top: calc(100% + 9px);
+    right: 0;
+    width: 260px;
+    padding: 12px;
+    border: 2px solid var(--fs-ink);
+    background: var(--fs-pale);
+    box-shadow: 6px 6px rgb(0 0 0 / 0.35);
+    color: var(--fs-ink);
+}
+
+.fs-says {
+    padding: 8px 0 10px;
+    font-weight: 700;
+}
+
+.fs-drop .fs-main {
+    width: 100%;
+}
+
+/* a pile of plates, one for each change */
+.fs-pile {
+    display: grid;
+    gap: 1px;
+    width: 16px;
+}
+
+.fs-pile i {
+    height: 3px;
+    background: currentColor;
+}
+
+.fs-pile .fs-now {
+    background: var(--fs-accent);
+}
+
+.fs-pile .fs-undone {
+    background: none;
+    box-shadow: inset 0 0 0 1px currentColor;
+    opacity: 0.6;
+}
+
+.fs-pile .fs-none {
+    background: none;
+}
+
+.fs-steps {
+    max-height: min(420px, 60dvh);
+    margin: -12px;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--fs-mid) transparent;
+}
+
+.fs-step {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    padding: 8px 12px;
+    border: 0;
+    border-bottom: 1px solid var(--fs-mid);
+    background: none;
+    color: inherit;
+    font: 500 12px/1.3 var(--fs-text);
+    cursor: pointer;
+}
+
+.fs-step em {
+    font-style: normal;
+}
+
+.fs-step.fs-undone {
+    background: repeating-linear-gradient(
+        -45deg,
+        transparent 0 4px,
+        color-mix(in srgb, var(--fs-mid), transparent 65%) 4px 6px
+    );
+}
+
+.fs-step:hover {
+    background: var(--fs-white);
+}
+
+.fs-step[aria-current] {
+    background: var(--fs-accent);
+    color: var(--fs-on-accent);
+}
+
 /* stage */
 
 .fs-stage {
@@ -167,7 +270,11 @@ body {
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    padding: 34px 16px 16px 34px;
+    /* room all round to grab the photo from, and for the tools */
+    padding: 34px 34px 34px 100px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
     background: radial-gradient(
             color-mix(in srgb, var(--fs-mid), transparent 80%) 1px,
             transparent 1.2px
@@ -183,6 +290,20 @@ body {
     display: block;
     width: 100%;
     height: 100%;
+    cursor: zoom-in;
+    touch-action: none;
+}
+
+.fs-close {
+    cursor: default;
+}
+
+.fs-close .fs-photo {
+    cursor: grab;
+}
+
+.fs-close .fs-photo:active {
+    cursor: grabbing;
 }
 
 .fs-measure {
@@ -198,6 +319,103 @@ body {
     background: var(--fs-stage);
     font-weight: 500;
     white-space: nowrap;
+}
+
+/* the zoom tool, by the scrub */
+.fs-scrubbing,
+.fs-scrubbing .fs-photo,
+.fs-scrubbing .fs-photo:active {
+    cursor: ew-resize;
+}
+
+/* the zoom tool, by the box */
+.fs-boxing,
+.fs-boxing .fs-photo,
+.fs-boxing .fs-photo:active {
+    cursor: crosshair;
+}
+
+.fs-box {
+    position: absolute;
+    z-index: 1;
+    border: 2px dashed var(--fs-accent);
+    background: color-mix(in srgb, var(--fs-accent), transparent 85%);
+    pointer-events: none;
+}
+
+/* so the bar holds still as the number changes */
+.fs-zoom span {
+    min-width: 4ch;
+    text-align: right;
+}
+
+/* the photo mid-swing */
+.fs-swinging {
+    cursor: grabbing;
+}
+
+.fs-swinging .fs-measure,
+.fs-framing .fs-measure {
+    visibility: hidden;
+}
+
+.fs-finder {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+}
+
+/* four corners of a viewfinder, with everything outside them dimmed */
+.fs-crop {
+    --fs-tick: linear-gradient(var(--fs-accent), var(--fs-accent)) no-repeat;
+    position: absolute;
+    box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.6);
+    outline: 1px solid rgb(255 255 255 / 0.5);
+    outline-offset: -1px;
+    background:
+        var(--fs-tick) 0 0 / 26px 4px,
+        var(--fs-tick) 0 0 / 4px 26px,
+        var(--fs-tick) 100% 0 / 26px 4px,
+        var(--fs-tick) 100% 0 / 4px 26px,
+        var(--fs-tick) 0 100% / 26px 4px,
+        var(--fs-tick) 0 100% / 4px 26px,
+        var(--fs-tick) 100% 100% / 26px 4px,
+        var(--fs-tick) 100% 100% / 4px 26px;
+}
+
+/* thirds, to compose by */
+.fs-crop::before {
+    content: '';
+    position: absolute;
+    inset: 33.33% 0;
+    border: solid rgb(255 255 255 / 0.3);
+    border-width: 1px 0;
+}
+
+.fs-crop::after {
+    content: '';
+    position: absolute;
+    inset: 0 33.33%;
+    border: solid rgb(255 255 255 / 0.3);
+    border-width: 0 1px;
+}
+
+.fs-crop b {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    padding: 3px 8px;
+    translate: -50%;
+    background: var(--fs-ink);
+    color: var(--fs-pale);
+    white-space: nowrap;
+}
+
+.fs-line {
+    position: absolute;
+    height: 0;
+    border-top: 2px dashed var(--fs-accent);
+    transform-origin: 0 0;
 }
 
 /* a line with a tick at each end */
@@ -223,6 +441,66 @@ body {
     padding: 8px 0;
     writing-mode: vertical-rl;
     rotate: 180deg;
+}
+
+.fs-tools,
+.fs-ways {
+    position: absolute;
+    display: grid;
+    padding: 4px;
+    border: 2px solid var(--fs-ink);
+    background: var(--fs-pale);
+    box-shadow: 4px 4px rgb(0 0 0 / 0.35);
+}
+
+/* sits in the margin, clear of the photo */
+.fs-tools {
+    z-index: 1;
+    top: 50%;
+    left: 12px;
+    translate: 0 -50%;
+    gap: 4px;
+    cursor: default;
+}
+
+.fs-tools[hidden],
+.fs-ways[hidden] {
+    display: none;
+}
+
+.fs-item {
+    position: relative;
+}
+
+.fs-tool {
+    width: 44px;
+    height: 44px;
+    padding-inline: 0 !important;
+}
+
+/* a folded corner: this tool has options */
+.fs-more::after {
+    content: '';
+    position: absolute;
+    right: 6px;
+    bottom: 8px;
+    width: 7px;
+    height: 7px;
+    background: linear-gradient(135deg, transparent 50%, currentColor 50%);
+}
+
+/* level with its tool, just past the bar's edge */
+.fs-ways {
+    top: -6px;
+    left: calc(100% + 12px);
+    gap: 4px;
+}
+
+.fs-way {
+    justify-content: flex-start;
+    gap: 12px;
+    width: 116px;
+    height: 44px;
 }
 
 .fs-note {
@@ -386,6 +664,7 @@ body {
 }
 
 .fs-card {
+    position: relative;
     flex: 0 0 116px;
     padding: 4px;
     border: 0;
@@ -401,6 +680,14 @@ body {
     width: 100%;
     height: 68px;
     object-fit: cover;
+}
+
+.fs-card .fs-was {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: calc(100% - 8px);
+    opacity: 0;
 }
 
 .fs-card span {
@@ -447,11 +734,65 @@ body {
 }
 
 .fs-sub {
+    margin: 12px 0 4px;
     font: 400 16.5px/1 var(--fs-pixel);
+}
+
+/* a spirit level: the bubble is the handle */
+.fs-level {
+    appearance: none;
+    width: 100%;
+    height: 18px;
+    border: 2px solid var(--fs-ink);
+    border-radius: 9px;
+    background:
+        linear-gradient(var(--fs-ink), var(--fs-ink)) calc(50% - 13px) 0 / 2px
+            100% no-repeat,
+        linear-gradient(var(--fs-ink), var(--fs-ink)) calc(50% + 13px) 0 / 2px
+            100% no-repeat,
+        var(--fs-accent);
+    cursor: pointer;
+    touch-action: pan-y;
+}
+
+.fs-level::-webkit-slider-thumb {
+    appearance: none;
+    width: 22px;
+    height: 12px;
+    border: 2px solid var(--fs-ink);
+    border-radius: 6px;
+    background: var(--fs-white);
+}
+
+.fs-level::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 22px;
+    height: 12px;
+    border: 2px solid var(--fs-ink);
+    border-radius: 6px;
+    background: var(--fs-white);
+}
+
+.fs-level:focus-visible {
+    outline-offset: 2px;
+}
+
+.fs-horizon {
+    width: 100%;
 }
 
 .fs-over {
     margin-top: 10px;
+}
+
+.fs-name {
+    display: flex;
+    white-space: pre;
+}
+
+.fs-name span {
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .fs-facts {
@@ -663,7 +1004,42 @@ body {
     }
 
     .fs-stage {
-        padding: 30px 8px 8px 30px;
+        padding: 30px 26px;
+    }
+
+    /* no margin to spare, so it floats over the photo's edge */
+    .fs-tools {
+        left: 6px;
+    }
+
+    .fs-bar {
+        gap: 3px;
+        padding: 0 6px;
+    }
+
+    .fs-file {
+        padding: 0;
+    }
+
+    .fs-size {
+        display: none;
+    }
+
+    .fs-bar .fs-btn:not(.fs-key) {
+        padding-inline: 8px;
+    }
+
+    /* hangs from the bar, so it can't run off the side */
+    .fs-dropper {
+        position: static;
+    }
+
+    .fs-drop {
+        right: 6px;
+    }
+
+    .fs-drop .fs-btn:not(.fs-key) {
+        font-size: 12px;
     }
 
     .fs-card {

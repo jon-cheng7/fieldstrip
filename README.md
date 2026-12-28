@@ -2,7 +2,43 @@
 
 A photo editor in the browser, built around strong styles, quick edits and grain. Photos never leave the device.
 
-This is a draft of the interface. The picture is painted by a simple stand-in, on a screen-sized copy of the photo. Export isn't built yet.
+## The grain
+
+Film grain isn't laid over the picture; the picture is made of it. When the page opens, it scatters thousands of lumpy crystals until a patch of film is full. Brighter tones develop more of those same crystals, so the grain is strongest in the middle tones and leaves pure black and white clean. The graphics card then develops the photo through that patch, once for brightness and once for each colour.
+
+- **Amount, Size:** size is a share of the photo, so small and large copies of it match
+- **Roughness:** from fine, even crystals to clumps
+- **Colour:** how far each colour's grain strays from the others; black and white styles have none
+- **Format:** 16mm is coarser than 35mm, and 120 is finer
+- **Speckle** adds the grain before the style's colours, so it bursts into flecks; **Dither** is a printed dot pattern
+
+Shrinking a photo averages its grain away. Click the photo to see the grain at its true size.
+
+## Zoom
+
+- **Scroll on the photo:** up to zoom in, down to zoom out, towards the pointer. It stops off at true size on the way past
+- **Pan**, on the tool bar, is the tool to start with: up close, drag to move the photo about. Hold Space to borrow it
+- **Zoom**, below it, works two ways. Click it to open them beside it. Hold Z to borrow it
+    - **Scrub:** drag right to zoom in and left to zoom out, about the spot you grabbed
+    - **Box:** drag a box round something to fill the stage with it
+- **The zoom button:** shows the size now. Click it, or the photo, for true size and back
+
+While the camera's body is in hand, the photo stays fitted for cropping.
+
+## Framing
+
+- **Turn:** drag from anywhere outside the photo, round it. Let go and it snaps to the nearest quarter turn
+- **Flip:** drag from one side of the photo across to the other, or from top to bottom. Past half way it goes over; short of that it falls back
+- **Crop:** pick up the camera's body, then drag the edges and corners, or slide the crop about. Press a shape twice to stand it on its side
+- **Level:** slide the bubble, or press "Draw along the horizon" and draw along anything that should be flat or upright
+
+Turning and flipping by drag need the Pan tool, with the whole photo showing. The crop always stays inside the photo, so tilting never leaves blank corners. Grain is sized by the cropped picture.
+
+## History and export
+
+Every finished change goes on the pile on the History button, with undone ones left hollow. Open it to jump to any of them. Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Opening another photo starts a new pile.
+
+Export saves a JPEG or PNG, at full size or 2048 pixels long for sharing.
 
 ## The camera
 
@@ -12,7 +48,7 @@ The controls live in a 3D camera at the bottom of the page. Click it and it come
 - **Lens:** contrast, warmth and saturation
 - **Shutter:** exposure, highlights and shadows
 - **Film:** grain
-- **Body:** the photo's details, the finish (Khaki or Silver), and starting over
+- **Body:** crop, level, turn and flip, the photo's details, the finish (Khaki or Silver), and starting over
 
 Drag the open camera to turn it.
 
@@ -27,8 +63,14 @@ pnpm dev
 
 ## Files
 
-- `src/main.ts`: puts the page together; the top bar, undo, compare, opening photos
-- `src/stage.ts`: the photo and its measurements
+- `src/main.ts`: puts the page together; the top bar, compare, opening photos
+- `src/stage.ts`: the photo, and everything done by dragging it
+- `src/tools.ts`: the tool bar, and the options beside each tool
+- `src/frame.ts`: the sums behind turning, flipping, tilting and cropping
+- `src/history.ts`: every change, in order, and its name
+- `src/save.ts`: the export panel
+- `src/drop.ts`: a panel that drops from the top bar
+- `src/keys.ts`: a row of keys to choose from
 - `src/strip.ts`: the photo in every style
 - `src/camera.ts`: the camera in the dock: opening, shutting, turning and picking up its parts
 - `src/model.ts`: the camera's shape, and where each part slides to
@@ -37,6 +79,9 @@ pnpm dev
 - `src/panel.ts`: the tone chart and the menu for each camera part
 - `src/look.ts`: every setting, and where each one starts
 - `src/styles.ts`: the styles, as lists of tones and colours to edit by hand
-- `src/preview.ts`: the stand-in that paints a look
-- `src/photo.ts`: opens a photo and shrinks it; also draws the test card
+- `src/engine.ts`: develops the photo on the graphics card
+- `src/develop.glsl`: what the graphics card does to each pixel
+- `src/grain.ts`: grows the film grain, in `src/grain.worker.ts` so the page stays smooth
+- `src/preview.ts`: the same colours without the grain, for the thumbnails and the tone chart
+- `src/photo.ts`: opens a photo and makes its smaller copies; also draws the test card
 - `src/icons.ts`: pixel icons, one character per pixel

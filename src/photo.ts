@@ -1,17 +1,22 @@
-// The photo being edited, kept as two small copies: one for the stage, one for the strip
+// The photo being edited: the original, and smaller copies for whatever doesn't need all of it
 
 import { el, pen } from './dom.ts';
 import { levelsOf, type Levels } from './preview.ts';
 
-const STAGE = 1100;
-const THUMB = 132;
+const STAGE = 2560;
+const SAMPLE = 320;
+const THUMB = 240;
 
 export interface Photo {
     name: string;
     /** the original's size in pixels */
     width: number;
     height: number;
-    stage: ImageData;
+    full: ImageBitmap | HTMLCanvasElement;
+    /** for when the whole photo is on show */
+    stage: HTMLCanvasElement;
+    /** for measuring tones */
+    sample: ImageData;
     thumb: ImageData;
     levels: Levels;
 }
@@ -19,7 +24,7 @@ export interface Photo {
 function shrink(
     from: ImageBitmap | HTMLCanvasElement,
     longest: number,
-): ImageData {
+): HTMLCanvasElement {
     const scale = Math.min(1, longest / Math.max(from.width, from.height));
     const canvas = el('canvas');
     canvas.width = Math.max(1, Math.round(from.width * scale));
@@ -27,35 +32,39 @@ function shrink(
     const ctx = pen(canvas);
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(from, 0, 0, canvas.width, canvas.height);
-    return ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return canvas;
 }
+
+const pixelsOf = (canvas: HTMLCanvasElement): ImageData =>
+    pen(canvas).getImageData(0, 0, canvas.width, canvas.height);
 
 function photoOf(from: ImageBitmap | HTMLCanvasElement, name: string): Photo {
     const stage = shrink(from, STAGE);
+    const sample = pixelsOf(shrink(stage, SAMPLE));
     return {
         name,
         width: from.width,
         height: from.height,
+        full: from,
         stage,
-        thumb: shrink(from, THUMB),
-        levels: levelsOf(stage),
+        sample,
+        thumb: pixelsOf(shrink(stage, THUMB)),
+        levels: levelsOf(sample),
     };
 }
 
 /** throws when the browser can't read the file */
 export async function openPhoto(file: File): Promise<Photo> {
-    const bitmap = await createImageBitmap(file);
-    const photo = photoOf(bitmap, file.name);
-    bitmap.close();
-    return photo;
+    return photoOf(await createImageBitmap(file), file.name);
 }
 
 /** a made-up evening on the water, so there is something to play with at once */
 export function testCard(): Photo {
     const canvas = el('canvas');
-    canvas.width = 1500;
-    canvas.height = 1000;
+    canvas.width = 3000;
+    canvas.height = 2000;
     const ctx = pen(canvas);
+    ctx.scale(2, 2);
     const fade = (top: number, end: number, ...colours: string[]): void => {
         const wash = ctx.createLinearGradient(0, top, 0, end);
         colours.forEach((c, i) =>

@@ -1,57 +1,680 @@
-// The stage: the photo as large as it will go, measured like a drawing
+// The stage: the picture as large as it will go, or closer.
+// Scroll to zoom; a drag on it pans or zooms, by the tool in hand.
+// Drag from outside it to turn or flip it; with the camera's body in hand, crop it too
 
-import { el, pen } from './dom.ts';
-import type { Photo } from './photo.ts';
+import { el } from './dom.ts';
+import type { View } from './engine.ts';
+import {
+    cropBox,
+    flipped,
+    framed,
+    photoBox,
+    pulled,
+    slid,
+    turned,
+    WHOLE,
+    type Frame,
+    type Size,
+} from './frame.ts';
+import { buildTools, type Tool, type ZoomWay } from './tools.ts';
 
 export interface Stage {
     node: HTMLElement;
-    show(photo: Photo): void;
-    draw(image: ImageData): void;
+    canvas: HTMLCanvasElement;
+    show(name: string, size: Size, frame: Frame): void;
+    /** the same photo, framed anew */
+    reframe(frame: Frame): void;
+    /** the part of the picture on show, for the engine to draw */
+    view(): View;
+    isClose(): boolean;
+    /** screen pixels to each of the picture's */
+    zoom(): number;
+    /** between the whole picture and its true size, around the middle */
+    toggleClose(): void;
+    /** shows the whole photo with the crop marked on it */
+    setFraming(on: boolean): void;
+    /** the next drag draws a line to level the photo by */
+    setLevelling(on: boolean): void;
+    turn(quarters: number): void;
+    flip(way: 'across' | 'down'): void;
     say(text: string): void;
 }
 
-export function buildStage(): Stage {
+export interface StageHears {
+    /** the view changed */
+    move(): void;
+    /** the framing changed; `done` is false during a drag */
+    frame(frame: Frame, done: boolean): void;
+    /** a drawn line is level now, or was given up; the angle is how far it sloped */
+    levelled(slope: number | null): void;
+}
+
+type Drag =
+    | { kind: 'look'; x: number; y: number; middle: Point }
+    | { kind: 'scrub'; x: number; y: number; from: number }
+    | { kind: 'box'; x: number; y: number }
+    | { kind: 'crop'; x: number; y: number; from: Frame; side: Point | null }
+    | { kind: 'line'; x: number; y: number }
+    /** from outside the photo; it isn't a turn or a flip until it has gone a little way */
+    | { kind: 'outside'; x: number; y: number }
+    | { kind: 'turn'; last: number; angle: number }
+    | {
+          kind: 'flip';
+          way: 'across' | 'down';
+          from: number;
+          length: number;
+          sign: number;
+          gone: number;
+      };
+
+interface Point {
+    x: number;
+    y: number;
+}
+
+const clamp = (v: number, low: number, high: number): number =>
+    Math.min(high, Math.max(low, v));
+const degrees = (radians: number): number => (radians * 180) / Math.PI;
+
+/** how close to the crop's edge counts as holding it, in css pixels */
+const GRIP = 18;
+const CLICK = 5;
+/** how far to scroll to double the size, in css pixels; a mouse wheel's click is about 100 */
+const DOUBLE = 400;
+/** a trackpad pinch counts for more, as it moves in tiny steps */
+const PINCH = 6;
+/** the same for dragging with Z held */
+const SCRUB = 120;
+/** how near true size counts as true size when dragging */
+const CATCH = 0.04;
+const MOST_ZOOM = 8;
+
+export function buildStage(hears: StageHears): Stage {
     const canvas = el('canvas', 'fs-photo');
     canvas.setAttribute('role', 'img');
-    const ctx = pen(canvas);
-    const wide = el('span', 'fs-measure fs-measure-wide');
-    const high = el('span', 'fs-measure fs-measure-high');
-    const figure = el('figure', 'fs-figure', canvas, wide, high);
+    const wide = el('b');
+    const high = el('b');
+    const cropSize = el('b');
+    const crop = el('div', 'fs-crop', cropSize);
+    const line = el('div', 'fs-line');
+    line.hidden = true;
+    const finder = el('div', 'fs-finder', crop, line);
+    finder.hidden = true;
+    const figure = el(
+        'figure',
+        'fs-figure',
+        canvas,
+        finder,
+        el('span', 'fs-measure fs-measure-wide', wide),
+        el('span', 'fs-measure fs-measure-high', high),
+    );
     const note = el('p', 'fs-note');
     note.setAttribute('role', 'status');
-    const node = el('main', 'fs-stage', figure, note);
-    let shape = 1;
+    const tools = buildTools(
+        (picked) => {
+            tool = picked;
+            syncTool();
+        },
+        (picked) => {
+            way = picked;
+            syncTool();
+        },
+    );
+    const box = el('div', 'fs-box');
+    box.hidden = true;
+    const node = el('main', 'fs-stage', figure, box, note, tools.node);
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+    let size: Size = { width: 1, height: 1 };
+    let frame = WHOLE;
+    let framing = false;
+    let levelling = false;
+    /** null while the whole picture is fitted */
+    let zoom: number | null = null;
+    let fitted = 1;
+    let tool: Tool = 'pan';
+    let way: ZoomWay = 'scrub';
+    /** the tool lent by a held key: space for pan, Z for zoom */
+    let borrowed: Tool | null = null;
+    /** what a closer view is centred on, in picture pixels */
+    let middle: Point = { x: 0, y: 0 };
+    let view: View = { x: 0, y: 0, scale: 1, width: 1, height: 1 };
+    /** the size of whatever is on show, before it is fitted */
+    let shown: Size = size;
+    let drag: Drag | null = null;
+    let moved = false;
+    /** true while the photo swings into place by itself */
+    let settling = false;
     let hush = 0;
 
-    const fit = (): void => {
+    const sharpness = (): number => window.devicePixelRatio || 1;
+    const room = (): Size => {
         const css = getComputedStyle(node);
-        const roomX =
-            node.clientWidth -
-            parseFloat(css.paddingLeft) -
-            parseFloat(css.paddingRight);
-        const roomY =
-            node.clientHeight -
-            parseFloat(css.paddingTop) -
-            parseFloat(css.paddingBottom);
-        const width = Math.max(1, Math.min(roomX, roomY * shape));
-        figure.style.width = `${Math.floor(width)}px`;
-        figure.style.height = `${Math.floor(width / shape)}px`;
+        return {
+            width:
+                node.clientWidth -
+                parseFloat(css.paddingLeft) -
+                parseFloat(css.paddingRight),
+            height:
+                node.clientHeight -
+                parseFloat(css.paddingTop) -
+                parseFloat(css.paddingBottom),
+        };
     };
-    new ResizeObserver(fit).observe(node);
+
+    function lay(): void {
+        const sharp = sharpness();
+        const space = room();
+        const roomX = space.width * sharp;
+        const roomY = space.height * sharp;
+        const picture = framed(size, frame);
+        fitted = Math.min(roomX / picture.width, roomY / picture.height);
+        if (zoom !== null && zoom !== 1 && zoom <= fitted) zoom = null;
+        node.classList.toggle('fs-close', zoom !== null);
+        if (zoom !== null) {
+            const width = Math.max(
+                1,
+                Math.floor(Math.min(roomX, picture.width * zoom)),
+            );
+            const height = Math.max(
+                1,
+                Math.floor(Math.min(roomY, picture.height * zoom)),
+            );
+            shown = { width: width / zoom, height: height / zoom };
+            const halfX = shown.width / 2;
+            const halfY = shown.height / 2;
+            middle = {
+                x: clamp(middle.x, halfX, picture.width - halfX),
+                y: clamp(middle.y, halfY, picture.height - halfY),
+            };
+            // whole pixels at true size, so nothing is blurred
+            const snap = (v: number): number =>
+                zoom === 1 ? Math.round(v) : v;
+            view = {
+                x: snap(middle.x - halfX),
+                y: snap(middle.y - halfY),
+                scale: 1 / zoom,
+                width,
+                height,
+            };
+        } else {
+            const all = photoBox(size, frame);
+            shown = framing
+                ? { width: all.right - all.left, height: all.bottom - all.top }
+                : picture;
+            const shape = shown.width / shown.height;
+            const width = Math.max(
+                1,
+                Math.floor(Math.min(roomX, roomY * shape)),
+            );
+            view = {
+                x: framing ? all.left + picture.width / 2 : 0,
+                y: framing ? all.top + picture.height / 2 : 0,
+                scale: shown.width / width,
+                width,
+                height: Math.max(1, Math.round(width / shape)),
+            };
+            if (framing) {
+                const box = cropBox(size, frame);
+                const share = (v: number, of: number): string =>
+                    `${(v / of) * 100}%`;
+                crop.style.left = share(box.left - all.left, shown.width);
+                crop.style.top = share(box.top - all.top, shown.height);
+                crop.style.width = share(box.right - box.left, shown.width);
+                crop.style.height = share(box.bottom - box.top, shown.height);
+                cropSize.textContent = `${picture.width} × ${picture.height}`;
+            }
+        }
+        figure.style.width = `${view.width / sharp}px`;
+        figure.style.height = `${view.height / sharp}px`;
+        wide.textContent = `${Math.round(zoom ? shown.width : picture.width)} px`;
+        high.textContent = `${Math.round(zoom ? shown.height : picture.height)} px`;
+        hears.move();
+    }
+
+    function setClose(on: boolean, at: Point): void {
+        zoom = on ? 1 : null;
+        middle = at;
+        lay();
+    }
+
+    /** the picture pixel under a point on the page */
+    function under(x: number, y: number): Point {
+        const box = canvas.getBoundingClientRect();
+        return {
+            x: view.x + ((x - box.left) / box.width) * view.width * view.scale,
+            y: view.y + ((y - box.top) / box.height) * view.height * view.scale,
+        };
+    }
+
+    /** zooms about a point on the page, which stays put */
+    function zoomAt(x: number, y: number, aim: number): void {
+        const box = figure.getBoundingClientRect();
+        const held = under(x, y);
+        const from = zoom ?? fitted;
+        const to = clamp(aim, Math.min(fitted, 1), Math.max(fitted, MOST_ZOOM));
+        // stops off at true size on the way past
+        const now = (from - 1) * (to - 1) < 0 ? 1 : to;
+        if (now === from) return;
+        zoom = now;
+        middle = {
+            x: held.x - ((x - (box.left + box.right) / 2) * sharpness()) / now,
+            y: held.y - ((y - (box.top + box.bottom) / 2) * sharpness()) / now,
+        };
+        lay();
+    }
+
+    /** fills the stage with a box, given by two of its corners in picture pixels */
+    function zoomInto(a: Point, b: Point): void {
+        const { width, height } = framed(size, frame);
+        const left = clamp(Math.min(a.x, b.x), 0, width);
+        const right = clamp(Math.max(a.x, b.x), 0, width);
+        const top = clamp(Math.min(a.y, b.y), 0, height);
+        const bottom = clamp(Math.max(a.y, b.y), 0, height);
+        // drawn wholly beside the photo
+        if (left === right || top === bottom) return;
+        const space = room();
+        zoom = Math.min(
+            Math.max(fitted, MOST_ZOOM),
+            (space.width * sharpness()) / (right - left),
+            (space.height * sharpness()) / (bottom - top),
+        );
+        middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
+        lay();
+    }
+
+    /** how the photo sits part-way through a turn, growing or shrinking to fit as it goes */
+    function turnedBy(angle: number): string {
+        const space = room();
+        const fit = (width: number, height: number): number =>
+            Math.min(space.width / width, space.height / height);
+        const side =
+            fit(shown.height, shown.width) / fit(shown.width, shown.height);
+        const sideways = Math.sin((angle * Math.PI) / 180) ** 2;
+        return `rotate(${angle}deg) scale(${1 + (side - 1) * sideways})`;
+    }
+
+    /** like a card, turned over by the edge that was pushed */
+    const flippedBy = (way: 'across' | 'down', angle: number): string =>
+        `perspective(1600px) ${way === 'across' ? `rotateY(${angle}deg)` : `rotateX(${-angle}deg)`}`;
+
+    async function settle(
+        from: string,
+        to: string,
+        next: Frame | null,
+    ): Promise<void> {
+        settling = true;
+        node.classList.add('fs-swinging');
+        figure.style.transform = '';
+        await figure
+            .animate([{ transform: from }, { transform: to }], {
+                duration: calm.matches ? 0 : 260,
+                easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
+            })
+            .finished.catch(() => null);
+        settling = false;
+        node.classList.remove('fs-swinging');
+        if (next) hears.frame(next, true);
+    }
+
+    function turn(quarters: number, from = 0): void {
+        if (settling || zoom !== null) return;
+        void settle(
+            turnedBy(from),
+            turnedBy(quarters * 90),
+            quarters % 4 ? turned(frame, quarters) : null,
+        );
+    }
+
+    function flip(way: 'across' | 'down', from = 0, to = 180): void {
+        if (settling || zoom !== null) return;
+        void settle(
+            flippedBy(way, from),
+            flippedBy(way, to),
+            to ? flipped(frame, way) : null,
+        );
+    }
+
+    /** a drag from beside the photo pushes it over; along its side, or from a corner, turns it */
+    function choose(x: number, y: number, dx: number, dy: number): Drag {
+        const box = figure.getBoundingClientRect();
+        const beside = y > box.top && y < box.bottom;
+        const over = x > box.left && x < box.right;
+        const right = x < box.left ? 1 : -1;
+        const down = y < box.top ? 1 : -1;
+        if (beside && dx * right > Math.abs(dy))
+            return {
+                kind: 'flip',
+                way: 'across',
+                from: x,
+                length: box.width,
+                sign: right,
+                gone: 0,
+            };
+        if (over && dy * down > Math.abs(dx))
+            return {
+                kind: 'flip',
+                way: 'down',
+                from: y,
+                length: box.height,
+                sign: down,
+                gone: 0,
+            };
+        return { kind: 'turn', last: angleAt(x, y), angle: 0 };
+    }
+
+    function angleAt(x: number, y: number): number {
+        const box = figure.getBoundingClientRect();
+        return degrees(
+            Math.atan2(
+                y - (box.top + box.bottom) / 2,
+                x - (box.left + box.right) / 2,
+            ),
+        );
+    }
+
+    /** which side or corner of the crop is under a point; null when outside it, 0 and 0 inside */
+    function sideAt(e: PointerEvent): Point | null {
+        const box = crop.getBoundingClientRect();
+        const grip = (length: number): number => Math.min(GRIP, length / 3);
+        const which = (v: number, low: number, top: number): number | null => {
+            const near = grip(top - low);
+            if (v < low - near || v > top + near) return null;
+            return v < low + near ? -1 : v > top - near ? 1 : 0;
+        };
+        const x = which(e.clientX, box.left, box.right);
+        const y = which(e.clientY, box.top, box.bottom);
+        return x === null || y === null ? null : { x, y };
+    }
+
+    const cursorOf = (side: Point | null): string =>
+        !side
+            ? 'default'
+            : !side.x && !side.y
+              ? 'move'
+              : !side.x
+                ? 'ns-resize'
+                : !side.y
+                  ? 'ew-resize'
+                  : side.x === side.y
+                    ? 'nwse-resize'
+                    : 'nesw-resize';
+
+    const zooming = (): boolean => !framing && (borrowed ?? tool) === 'zoom';
+
+    function syncTool(): void {
+        tools.press(borrowed ?? tool, way);
+        // a drag keeps its cursor until it ends
+        if (drag) return;
+        node.classList.toggle('fs-scrubbing', zooming() && way === 'scrub');
+        node.classList.toggle('fs-boxing', zooming() && way === 'box');
+    }
+
+    function begin(e: PointerEvent): Drag | null {
+        const { clientX: x, clientY: y } = e;
+        if (zooming())
+            return way === 'box'
+                ? { kind: 'box', x, y }
+                : { kind: 'scrub', x, y, from: zoom ?? fitted };
+        const inside = figure.getBoundingClientRect();
+        const on =
+            x >= inside.left &&
+            x <= inside.right &&
+            y >= inside.top &&
+            y <= inside.bottom;
+        // a crop's edge can be held from just outside the photo
+        const side = framing ? sideAt(e) : null;
+        const edge = side && (side.x || side.y);
+        if (!on && !edge)
+            return zoom !== null ? null : { kind: 'outside', x, y };
+        if (levelling) return { kind: 'line', x, y };
+        if (framing)
+            return side ? { kind: 'crop', x, y, from: frame, side } : null;
+        return { kind: 'look', x, y, middle };
+    }
+
+    node.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || !e.isPrimary || settling) return;
+        if (tools.node.contains(e.target as Node)) return;
+        tools.close();
+        drag = begin(e);
+        moved = false;
+        if (!drag) return;
+        e.preventDefault();
+        node.setPointerCapture(e.pointerId);
+    });
+
+    node.addEventListener('pointermove', (e) => {
+        const { clientX: x, clientY: y } = e;
+        if (!drag) {
+            finder.style.cursor = levelling ? 'crosshair' : cursorOf(sideAt(e));
+            return;
+        }
+        if ('x' in drag) {
+            if (Math.hypot(x - drag.x, y - drag.y) > CLICK) moved = true;
+            if (!moved) return;
+        }
+        if (drag.kind === 'outside')
+            drag = choose(drag.x, drag.y, x - drag.x, y - drag.y);
+        // picture pixels to a css pixel
+        const step = view.scale * sharpness();
+        switch (drag.kind) {
+            case 'look':
+                if (zoom === null) return;
+                middle = {
+                    x: drag.middle.x - (x - drag.x) * step,
+                    y: drag.middle.y - (y - drag.y) * step,
+                };
+                lay();
+                return;
+            case 'scrub': {
+                const aim = drag.from * 2 ** ((x - drag.x) / SCRUB);
+                zoomAt(drag.x, drag.y, Math.abs(aim - 1) < CATCH ? 1 : aim);
+                return;
+            }
+            case 'box': {
+                const all = node.getBoundingClientRect();
+                box.hidden = false;
+                box.style.left = `${Math.min(x, drag.x) - all.left}px`;
+                box.style.top = `${Math.min(y, drag.y) - all.top}px`;
+                box.style.width = `${Math.abs(x - drag.x)}px`;
+                box.style.height = `${Math.abs(y - drag.y)}px`;
+                return;
+            }
+            case 'crop': {
+                const dx = (x - drag.x) * step;
+                const dy = (y - drag.y) * step;
+                const { from, side } = drag;
+                hears.frame(
+                    side && (side.x || side.y)
+                        ? pulled(size, from, side, dx, dy)
+                        : slid(size, from, dx, dy),
+                    false,
+                );
+                return;
+            }
+            case 'line': {
+                const box = finder.getBoundingClientRect();
+                line.hidden = false;
+                line.style.left = `${drag.x - box.left}px`;
+                line.style.top = `${drag.y - box.top}px`;
+                line.style.width = `${Math.hypot(x - drag.x, y - drag.y)}px`;
+                line.style.rotate = `${degrees(Math.atan2(y - drag.y, x - drag.x))}deg`;
+                return;
+            }
+            case 'turn': {
+                const now = angleAt(x, y);
+                // the short way round, so passing the back doesn't jump
+                drag.angle += ((now - drag.last + 540) % 360) - 180;
+                drag.last = now;
+                node.classList.add('fs-swinging');
+                figure.style.transform = turnedBy(drag.angle);
+                return;
+            }
+            case 'flip': {
+                const at = drag.way === 'across' ? x : y;
+                drag.gone = clamp(
+                    ((at - drag.from) * drag.sign) / drag.length,
+                    0,
+                    1,
+                );
+                node.classList.add('fs-swinging');
+                figure.style.transform = flippedBy(
+                    drag.way,
+                    drag.gone * 180 * drag.sign,
+                );
+            }
+        }
+    });
+
+    function end(e: PointerEvent, dropped: boolean): void {
+        const was = drag;
+        drag = null;
+        syncTool();
+        if (!was) return;
+        switch (was.kind) {
+            case 'look':
+            case 'box':
+            case 'scrub': {
+                box.hidden = true;
+                if (!dropped) return;
+                if (moved) {
+                    if (was.kind === 'box')
+                        zoomInto(
+                            under(was.x, was.y),
+                            under(e.clientX, e.clientY),
+                        );
+                    return;
+                }
+                const edge = figure.getBoundingClientRect();
+                const { clientX: x, clientY: y } = e;
+                if (x < edge.left || x > edge.right) return;
+                if (y < edge.top || y > edge.bottom) return;
+                setClose(zoom === null, under(x, y));
+                return;
+            }
+            case 'crop':
+                if (moved) hears.frame(dropped ? frame : was.from, true);
+                return;
+            case 'line': {
+                line.hidden = true;
+                const dx = e.clientX - was.x;
+                const dy = e.clientY - was.y;
+                if (dropped && Math.hypot(dx, dy) < 20) return;
+                const slope = degrees(Math.atan2(dy, dx));
+                // upright lines, like a doorway, count too
+                hears.levelled(
+                    dropped ? slope - Math.round(slope / 90) * 90 : null,
+                );
+                return;
+            }
+            case 'turn':
+                turn(dropped ? Math.round(was.angle / 90) : 0, was.angle);
+                return;
+            case 'flip':
+                flip(
+                    was.way,
+                    was.gone * 180 * was.sign,
+                    dropped && was.gone > 0.5 ? 180 * was.sign : 0,
+                );
+        }
+    }
+    node.addEventListener('pointerup', (e) => end(e, true));
+    node.addEventListener('pointercancel', (e) => end(e, false));
+    node.addEventListener(
+        'wheel',
+        (e) => {
+            e.preventDefault();
+            if (framing || settling || drag) return;
+            // some browsers count in lines or pages
+            const unit = [1, 33, 400][e.deltaMode] ?? 1;
+            const far = e.deltaY * unit * (e.ctrlKey ? PINCH : 1);
+            const times = 2 ** (-clamp(far, -200, 200) / DOUBLE);
+            zoomAt(e.clientX, e.clientY, (zoom ?? fitted) * times);
+        },
+        { passive: false },
+    );
+    const borrow = (next: Tool | null): void => {
+        borrowed = next;
+        syncTool();
+    };
+    const lentBy = (e: KeyboardEvent): Tool | null =>
+        e.key === ' ' ? 'pan' : e.key.toLowerCase() === 'z' ? 'zoom' : null;
+    // caught on the way down, before a button that was clicked last can take the space
+    window.addEventListener(
+        'keydown',
+        (e) => {
+            const lent = lentBy(e);
+            if (!lent || e.ctrlKey || e.metaKey) return;
+            if (lent === 'pan') {
+                // someone using the keyboard to get about needs space to press things
+                if (document.activeElement?.matches(':focus-visible')) return;
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            if (!e.repeat) borrow(lent);
+        },
+        true,
+    );
+    window.addEventListener(
+        'keyup',
+        (e) => {
+            if (!borrowed || lentBy(e) !== borrowed) return;
+            if (borrowed === 'pan') {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            borrow(null);
+        },
+        true,
+    );
+    window.addEventListener('blur', () => borrow(null));
+    syncTool();
+    new ResizeObserver(lay).observe(node);
 
     return {
         node,
-        show: (photo) => {
-            canvas.width = photo.stage.width;
-            canvas.height = photo.stage.height;
-            canvas.setAttribute('aria-label', photo.name);
-            shape = photo.width / photo.height;
-            wide.replaceChildren(el('b', '', `${photo.width} px`));
-            high.replaceChildren(el('b', '', `${photo.height} px`));
+        canvas,
+        show: (name, next, as) => {
+            canvas.setAttribute('aria-label', name);
+            size = next;
+            frame = as;
+            zoom = null;
+            const picture = framed(size, frame);
+            middle = { x: picture.width / 2, y: picture.height / 2 };
             note.textContent = '';
-            fit();
+            lay();
         },
-        draw: (image) => ctx.putImageData(image, 0, 0),
+        reframe: (next) => {
+            frame = next;
+            lay();
+        },
+        view: () => view,
+        isClose: () => zoom !== null,
+        zoom: () => zoom ?? fitted,
+        toggleClose: () => {
+            const picture = framed(size, frame);
+            setClose(zoom === null, {
+                x: picture.width / 2,
+                y: picture.height / 2,
+            });
+        },
+        setFraming: (on) => {
+            framing = on;
+            finder.hidden = !on;
+            node.classList.toggle('fs-framing', on);
+            tools.node.hidden = on;
+            tools.close();
+            syncTool();
+            if (on && zoom !== null) setClose(false, middle);
+            else lay();
+        },
+        setLevelling: (on) => {
+            levelling = on;
+            finder.classList.toggle('fs-levelling', on);
+        },
+        turn: (quarters) => turn(quarters),
+        flip: (way) => flip(way),
         say: (text) => {
             note.textContent = text;
             clearTimeout(hush);
