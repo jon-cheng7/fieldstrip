@@ -38,6 +38,7 @@ const seen = (look: Look, frame: Frame): string =>
         look.highlights,
         look.shadows,
         look.warmth,
+        look.tint,
         look.saturation,
         look.swatches,
         look.split,

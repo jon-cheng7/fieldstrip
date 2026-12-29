@@ -17,8 +17,15 @@ import {
     spreadOf,
 } from './halation.ts';
 import { gradeOf } from './grade.ts';
-import type { Format, Look, Swatch } from './look.ts';
+import {
+    type Format,
+    type Look,
+    type Swatch,
+    balanceOf,
+    START,
+} from './look.ts';
 import { hazeOf } from './haze.ts';
+import { flareOf } from './flare.ts';
 import { leakOf } from './leak.ts';
 import { rampOf, type Levels } from './preview.ts';
 import { MOST, pack } from './recolour.ts';
@@ -131,7 +138,7 @@ export function settingsOf(
             depthOf(look?.clarity ?? 0) *
             2 ** ((look?.exposure ?? 0) / 50 / 2.2),
         uBend: 2 ** (-(look?.midtones ?? 0) / 50) - 1,
-        uWarm: (look?.warmth ?? 0) / 500,
+        uSharpen: (look?.sharpen ?? 0) / 100,
         uSaturation: 1 + (look?.saturation ?? 0) / 100,
         uLevels: [levels.low, levels.high],
         uShift: (look?.shift ?? 0) / 200,
@@ -608,6 +615,7 @@ export function buildEngine(
         if (look?.clarity) holdRelief(subject.stage);
         if (look?.dehaze) holdHaze(subject.stage);
 
+        gl.uniform3f(place('uWhite'), ...balanceOf(look ?? START));
         const swatches = look ? (only ? [only] : look.swatches) : [];
         gl.uniform1i(place('uSwatches'), Math.min(MOST, swatches.length));
         gl.uniform1i(place('uOnly'), only ? 1 : 0);
@@ -664,6 +672,19 @@ export function buildEngine(
             kept ? kept.fade * (kept.invert ? -1 : 1) : 0,
         );
         if (kept) gl.uniformMatrix2fv(place('uStillTurn'), false, kept.into);
+        const flare = look && !only ? flareOf(look, subject, frame) : null;
+        gl.uniform1i(place('uFlares'), flare?.kind ?? 0);
+        if (flare) {
+            gl.uniform2f(place('uFlareAt'), ...flare.at);
+            gl.uniform4f(
+                place('uFlare'),
+                flare.bright,
+                flare.size,
+                flare.hue,
+                flare.vivid,
+            );
+            gl.uniform3f(place('uFlareInk'), ...flare.ink);
+        }
         const leak = look && !only ? leakOf(look, picture) : null;
         gl.uniform1i(place('uLeaks'), leak ? 1 : 0);
         if (leak) {

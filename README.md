@@ -12,7 +12,7 @@ Film grain isn't laid over the picture; the picture is made of it. When the page
 - **Roughness:** from fine, even crystals to clumps
 - **Colour:** how far each colour's grain strays from the others; black and white styles have none
 - **Format:** 16mm is coarser than 35mm, and 120 is finer
-- **Speckle** adds the grain before the style's colours, so it bursts into flecks; **Dither** is a printed dot pattern
+- **Speckle** adds the grain before the style's colours, so it bursts into flecks, or plain ones where the style keeps the photo's own colours; **Dither** is a printed dot pattern
 
 Shrinking a photo averages its grain away. Click the photo to see the grain at its true size.
 
@@ -65,8 +65,8 @@ Smaller film formats glow wider.
 The parts are also icons along the top of the menu, for swapping between menus without opening the camera. Press a slider's number, or double-click the slider, to put it back.
 
 - **Filter:** your photo in every style, and the style's shift and strength. **Save look** keeps all your settings as a card of your own, but not the framing or the subject. Double-click its name to change it
-- **Lens:** every tweak to the photo: exposure, contrast, midtones, highlights, shadows, clarity, dehaze, temp and saturation. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are below
-- **Shutter:** effects: long exposure, colour split, light leaks and vignette, as below. They always come after the style and everything in Lens
+- **Lens:** every tweak to the photo: exposure, contrast, midtones, highlights, shadows, clarity, sharpen, dehaze, temp, tint and saturation. Tint takes a green cast off indoor light, or a pink one. Sharpen works on the finest detail at the size you're looking at, so click the photo for true size to judge a full-size export. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are below
+- **Shutter:** effects: long exposure, colour split, lens flare, light leaks and vignette, as below. They always come after the style and everything in Lens
 - **Film:** grain, and halation: the glow film gives bright lights
 - **Body:** crop, level, perspective, turn and flip, border, the photo's details, the finish, and starting over
 
@@ -78,9 +78,11 @@ The parts are also icons along the top of the menu, for swapping between menus w
 
 **Subject** keeps something out of both. Press the pencil beside its name and drag an ellipse over it, corner to corner. The pencil then becomes a ×, to clear it and draw again. On the photo, drag the dot to move it, the solid line to resize it, or the dashed line to feather it; **Feather** does the same from the menu. **Invert** streaks and splits only what's inside it.
 
-Light leak and Vignette fold away until you tick them. Unticked, each keeps its settings for next time.
+Lens flare, Light leak and Vignette fold away until you tick them. Unticked, each keeps its settings for next time.
 
-**Light leak**, below them, fogs the film as if the camera's back had been opened. Drag the knob in from any side of the pad to let light in there. It has its own brightness and hue, and **New shape** gives you a different leak. The side is the picture's, so cropping or turning the photo leaves the leak at the edge. The style thumbnails don't show it, or the vignette.
+**Lens flare** is a bright light bouncing about inside the lens. Drag the little sun onto a light in your photo; it stays there however you crop or turn it, or straighten its perspective. **Ghosts** throws a line of reflections through the middle of the picture, **Streak** is the long blue line of a cinema lens, and **Star** gives the light sharp rays. The style thumbnails don't show it.
+
+**Light leak**, below it, fogs the film as if the camera's back had been opened. Drag the knob in from any side of the pad to let light in there. It has its own brightness and hue, and **New shape** gives you a different leak. The side is the picture's, so cropping or turning the photo leaves the leak at the edge. The style thumbnails don't show it, or the vignette.
 
 **Vignette**, last, darkens the picture's edges with **Amount** below 0, and pales them above it. **Size** is how far in it comes. It follows the crop.
 
@@ -154,6 +156,7 @@ pnpm dev
 - `src/subject.ts`: the subject's ellipse, its feather and how it's dragged
 - `src/split.ts`: the colour split, and its small copy for the thumbnails
 - `src/splitter.ts`: the colour split pad
+- `src/flare.ts`: the lens flare
 - `src/leak.ts`: the light leak
 - `src/leaker.ts`: the light leak pad
 - `src/grade.ts`: tints the shadows, midtones and highlights

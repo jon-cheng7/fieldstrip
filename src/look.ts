@@ -16,6 +16,8 @@ export interface Swatch {
 }
 
 /** an ellipse on the photo */
+export type FlareKind = 'ghosts' | 'streak' | 'star';
+
 export interface Oval {
     /** its middle, as shares of the photo's width and height */
     x: number;
@@ -37,10 +39,13 @@ export interface Look {
     contrast: number;
     /** contrast between neighbouring places, not across the whole photo */
     clarity: number;
+    sharpen: number;
     dehaze: number;
     highlights: number;
     shadows: number;
     warmth: number;
+    /** greener below 0, pinker above */
+    tint: number;
     saturation: number;
     /** changes to single colours, after the style */
     swatches: readonly Swatch[];
@@ -79,6 +84,14 @@ export interface Look {
     /** how far in it comes */
     vignetteSize: number;
     vignetteSoft: number;
+    flareOn: boolean;
+    flareKind: FlareKind;
+    /** the light it comes from, as shares of the photo's width and height */
+    flareAt: { x: number; y: number };
+    flare: number;
+    flareSize: number;
+    /** 0 is the kind's own colour; -100 and 100 meet halfway round the wheel */
+    flareHue: number;
     leakOn: boolean;
     /** the light leak: how far in it comes, and from which side in degrees */
     leak: number;
@@ -125,10 +138,12 @@ export const START: Look = {
     midtones: 0,
     contrast: 0,
     clarity: 0,
+    sharpen: 0,
     dehaze: 0,
     highlights: 0,
     shadows: 0,
     warmth: 0,
+    tint: 0,
     saturation: 0,
     swatches: [],
     darkHue: 0,
@@ -154,6 +169,12 @@ export const START: Look = {
     vignette: -40,
     vignetteSize: 50,
     vignetteSoft: 60,
+    flareOn: false,
+    flareKind: 'ghosts',
+    flareAt: { x: 0.28, y: 0.24 },
+    flare: 50,
+    flareSize: 50,
+    flareHue: 0,
     leakOn: false,
     leak: 50,
     leakWay: 0,
@@ -175,6 +196,17 @@ export const START: Look = {
     threshold: 50,
     mist: 0,
 };
+
+/** what Temp and Tint do to red, green and blue; Tint leaves greys as bright as they were */
+export function balanceOf(look: Look): [number, number, number] {
+    const warm = look.warmth / 500;
+    const pink = look.tint / 700;
+    return [
+        (1 + warm) * (1 + pink),
+        1 - pink * (0.413 / 0.587),
+        (1 - warm) * (1 + pink),
+    ];
+}
 
 /** a look kept from before, with a fresh start for any setting added since */
 export function mended(kept: Partial<Look>): Look {

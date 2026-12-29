@@ -5,7 +5,7 @@ import { depthOf, shapesOf } from './clarity.ts';
 import { expose, tableOf } from './films.ts';
 import { grading } from './grade.ts';
 import { clearing } from './haze.ts';
-import type { Look } from './look.ts';
+import { type Look, balanceOf } from './look.ts';
 import { recolouring } from './recolour.ts';
 import { styleOf, type Style } from './styles.ts';
 
@@ -116,7 +116,7 @@ export function paint(
     const lift = look.shadows / 200;
     const pull = look.highlights / 200;
     const bend = 2 ** (-look.midtones / 50) - 1;
-    const warm = look.warmth / 500;
+    const white = balanceOf(look);
     const saturation = 1 + look.saturation / 100;
     const span = levels.high - levels.low;
     const recolour = recolouring(look.swatches);
@@ -126,9 +126,9 @@ export function paint(
     for (let p = 0, i = 0; i < from.length; p++, i += 4) {
         for (let c = 0; c < 3; c++) rgb[c] = from[i + c]! / 255;
         clear?.(rgb, p % width, Math.floor(p / width));
-        let r = rgb[0]! * gain * (1 + warm);
-        let g = rgb[1]! * gain;
-        let b = rgb[2]! * gain * (1 - warm);
+        let r = rgb[0]! * gain * white[0];
+        let g = rgb[1]! * gain * white[1];
+        let b = rgb[2]! * gain * white[2];
 
         const was = clamp(luma(r, g, b));
         const nudge =

@@ -1078,6 +1078,10 @@ body {
     gap: 6px;
 }
 
+.fs-pair .fs-keys {
+    flex: 1;
+}
+
 .fs-clear {
     flex: none;
     width: 30px;
@@ -1275,7 +1279,8 @@ body {
     );
 }
 
-.fs-auto.fs-picker {
+.fs-auto.fs-picker,
+.fs-auto.fs-sun {
     flex: none;
     width: 30px;
     height: 30px;

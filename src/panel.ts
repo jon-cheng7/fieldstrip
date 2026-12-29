@@ -93,7 +93,7 @@ const heading = (name: string): Control => ({
     sync: () => {},
 });
 
-function choice<K extends 'grain' | 'format'>(
+function choice<K extends 'grain' | 'format' | 'flareKind'>(
     name: string,
     key: K,
     options: [Look[K], string][],
@@ -108,7 +108,7 @@ function choice<K extends 'grain' | 'format'>(
 /** an effect to switch on by its name; off, it folds away, or stays and goes grey */
 function effect(
     name: string,
-    key: 'vignetteOn' | 'leakOn' | 'halationOn' | 'grainOn',
+    key: 'vignetteOn' | 'leakOn' | 'flareOn' | 'halationOn' | 'grainOn',
     off: 'folds' | 'greys',
     change: Change,
     ...inside: Control[]
@@ -170,7 +170,7 @@ function fileName(name: string): HTMLElement {
     return node;
 }
 
-/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `dropper` picks colours, which `only` shows; `glide` moves the sliders to a look */
+/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `dropper` picks colours, which `only` shows; `sun` puts the flare on a light; `glide` moves the sliders to a look */
 export function buildPanel(
     parts: HTMLElement,
     cards: HTMLElement,
@@ -181,6 +181,7 @@ export function buildPanel(
     auto: HTMLElement,
     dropper: HTMLButtonElement,
     only: (swatch: Swatch | null) => void,
+    sun: HTMLButtonElement,
     glide: (part: Partial<Look>) => void,
 ): Panel {
     const canvas = el('canvas', 'fs-chart');
@@ -280,6 +281,16 @@ export function buildPanel(
         ),
         kept,
     );
+    const flareKind = choice(
+        'Kind of flare',
+        'flareKind',
+        [
+            ['ghosts', 'Ghosts'],
+            ['streak', 'Streak'],
+            ['star', 'Star'],
+        ],
+        change,
+    );
     const controls: Record<Exclude<PartName, 'body'>, Control[]> = {
         filter: [
             slider('Shift', 'shift', -100, change),
@@ -294,9 +305,11 @@ export function buildPanel(
             slider('Shadows', 'shadows', -100, change),
             heading('Detail'),
             slider('Clarity', 'clarity', -100, change),
+            slider('Sharpen', 'sharpen', 0, change),
             slider('Dehaze', 'dehaze', -100, change),
             heading('Colour'),
             slider('Temp', 'warmth', -100, change),
+            slider('Tint', 'tint', -100, change),
             slider('Saturation', 'saturation', -100, change),
             heading('Colour grading'),
             buildGrader(change, glide),
@@ -319,6 +332,19 @@ export function buildPanel(
                     invert.checked = look.invert;
                 },
             },
+            effect(
+                'Lens flare',
+                'flareOn',
+                'folds',
+                change,
+                {
+                    node: el('div', 'fs-pair', flareKind.node, sun),
+                    sync: flareKind.sync,
+                },
+                slider('Brightness', 'flare', 0, change),
+                slider('Size', 'flareSize', 0, change),
+                slider('Hue', 'flareHue', -100, change),
+            ),
             effect(
                 'Light leak',
                 'leakOn',
@@ -508,8 +534,10 @@ export function buildPanel(
                 'shadows',
                 'contrast',
                 'clarity',
+                'sharpen',
                 'dehaze',
                 'warmth',
+                'tint',
                 'saturation',
                 'swatches',
                 ...GRADE,
@@ -531,6 +559,12 @@ export function buildPanel(
                 'still',
                 'feather',
                 'invert',
+                'flareOn',
+                'flareKind',
+                'flareAt',
+                'flare',
+                'flareSize',
+                'flareHue',
                 'leakOn',
                 'leak',
                 'leakWay',

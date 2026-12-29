@@ -62,6 +62,8 @@ let aiming: {
 let picking: ImageData | null = null;
 /** the swatch whose reach is on show, with everything else greyed */
 let only: Swatch | null = null;
+/** where the flare's light was before it was dragged */
+let sunFrom = START.flareAt;
 /** the subject's ellipse is only marked while it is */
 let shutterOpen = false;
 /** a photo is on show, so there's work to keep */
@@ -221,6 +223,28 @@ const panel = buildPanel(
         },
     }),
     showOnly,
+    buildRing(icon('sun'), 'Drag onto the light', 'fs-sun', {
+        press: () => stage.say('Drag it onto a light in the photo.'),
+        lift: () => {
+            land();
+            sunFrom = look.flareAt;
+        },
+        move: (x, y) => {
+            const spot = stage.spot(x, y, 0);
+            if (spot)
+                change(
+                    {
+                        flareAt: {
+                            x: spot.x / photo.width,
+                            y: spot.y / photo.height,
+                        },
+                    },
+                    false,
+                );
+            return null;
+        },
+        drop: (kept) => change(kept ? {} : { flareAt: sunFrom }, true),
+    }),
     (part) => {
         land();
         glide({ ...look, ...part });
@@ -369,11 +393,15 @@ const straight = (): Photo => bent(photo, frame.tip);
 
 function reframe(next: Frame, done: boolean): void {
     land();
-    if (look.still && next.tip !== frame.tip)
+    if (next.tip !== frame.tip) {
+        const along = <T extends { x: number; y: number }>(spot: T): T =>
+            carried(spot, photo, frame.tip, next.tip);
         look = {
             ...look,
-            still: carried(look.still, photo, frame.tip, next.tip),
+            still: look.still && along(look.still),
+            flareAt: look.flareOn ? along(look.flareAt) : look.flareAt,
         };
+    }
     frame = next;
     stage.reframe(frame);
     panel.frame(frame);

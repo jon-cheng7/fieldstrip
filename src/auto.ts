@@ -2,7 +2,7 @@
 
 import { framed, type Frame } from './frame.ts';
 import { clearing } from './haze.ts';
-import type { Dial, Look } from './look.ts';
+import { type Dial, type Look, balanceOf } from './look.ts';
 import type { Photo } from './photo.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
 
@@ -64,7 +64,7 @@ export interface Spot {
 /** how bright a point of the photo is, once dehazed and warmed but not otherwise changed */
 function toneAt({ sample, stage, width, height }: Photo, look: Look) {
     const clear = look.dehaze ? clearing(stage, look.dehaze, sample) : null;
-    const warm = look.warmth / 500;
+    const white = balanceOf(look);
     const px = sample.data;
     const place = (v: number, of: number, count: number): number =>
         Math.min(count - 1, Math.max(0, Math.floor((v / of) * count)));
@@ -77,9 +77,9 @@ function toneAt({ sample, stage, width, height }: Photo, look: Look) {
         const rgb = [px[i]! / 255, px[i + 1]! / 255, px[i + 2]! / 255];
         clear?.(rgb, a, b);
         return (
-            rgb[0]! * 0.299 * (1 + warm) +
-            rgb[1]! * 0.587 +
-            rgb[2]! * 0.114 * (1 - warm)
+            rgb[0]! * 0.299 * white[0] +
+            rgb[1]! * 0.587 * white[1] +
+            rgb[2]! * 0.114 * white[2]
         );
     };
 }

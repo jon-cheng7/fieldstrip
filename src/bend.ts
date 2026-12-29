@@ -4,7 +4,6 @@
 import { smaller } from './clarity.ts';
 import { el, pen } from './dom.ts';
 import type { Size } from './frame.ts';
-import type { Oval } from './look.ts';
 import type { Photo } from './photo.ts';
 
 /** degrees: x above 0 brings the photo's left side nearer, y its top */
@@ -171,13 +170,18 @@ export function tipped(tip: Tip, size: Size, dx: number, dy: number): Tip {
 }
 
 /** keeps an ellipse on the same thing when the photo is tipped */
-export function carried(oval: Oval, size: Size, was: Tip, now: Tip): Oval {
+export function carried<T extends { x: number; y: number }>(
+    spot: T,
+    size: Size,
+    was: Tip,
+    now: Tip,
+): T {
     const from = bendOf(was, size);
     const onto = bendOf(now, size);
-    let at: Point = [oval.x, oval.y];
+    let at: Point = [spot.x, spot.y];
     if (from) at = through(from.to, at);
     if (onto) at = through(onto.back, at);
-    return { ...oval, x: at[0], y: at[1] };
+    return { ...spot, x: at[0], y: at[1] };
 }
 
 function bentImage(image: ImageData, { to }: Bend): ImageData {

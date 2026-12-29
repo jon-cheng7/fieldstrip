@@ -63,7 +63,8 @@ uniform float uDepth;
 // how much haze to clear, or add below 0, and its colour
 uniform float uDehaze;
 uniform vec3 uAir;
-uniform float uWarm;
+uniform vec3 uWhite;
+uniform float uSharpen;
 uniform float uSaturation;
 uniform vec2 uLevels;
 
@@ -115,6 +116,12 @@ uniform float uVignetteFrom;
 uniform float uVignetteSoft;
 
 // 1 when light leaks in: the side it comes from, how far off that is and how far in it comes, then its light and shape
+// the flare's kind, and none at 0; its light; its brightness, size, hue and how vivid it is
+uniform int uFlares;
+uniform vec2 uFlareAt;
+uniform vec4 uFlare;
+uniform vec3 uFlareInk;
+
 uniform int uLeaks;
 uniform vec4 uLeak;
 uniform vec2 uLeakKind;
@@ -229,6 +236,30 @@ float counts(vec2 lies, float t) {
 vec4 taken(vec2 lies, float lod, bool done) {
     if (!done) return vec4(textureLod(uPhoto, source(lies), lod).rgb, 0.0);
     return textureLod(uHeld, (transpose(uTurn) * (lies - uFrom) - uHeldFrom) / uHeldSpan, lod);
+}
+
+// the photo's finest detail made clearer, at whatever size it's drawn
+vec3 sharper(vec3 c, vec2 lies) {
+    if (uSharpen == 0.0) return c;
+    float far = max(1.0, uScale);
+    float lod = lodAt(lies);
+    float own = luma(c);
+    float sum = own * 4.0;
+    float low = own;
+    float high = own;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++) {
+            if (x == 0 && y == 0) continue;
+            float near = luma(taken(clamp(lies + vec2(x, y) * far, vec2(0.0), uSize), lod, false).rgb);
+            sum += near * (x == 0 || y == 0 ? 2.0 : 1.0);
+            low = min(low, near);
+            high = max(high, near);
+        }
+    float fine = own - sum / 16.0;
+    // faint specks are the camera's own noise, so they're left
+    fine *= smoothstep(0.002, 0.01, abs(fine)) * uSharpen * 3.0;
+    // a little past its neighbours is crisp, and more is a halo
+    return c + clamp(own + fine, low - 0.06 * uSharpen, high + 0.06 * uSharpen) - own;
 }
 
 // the photo with the shutter held open; matches streaked() in streak.ts
@@ -398,6 +429,67 @@ float bayer(ivec2 p) {
     return (float(v) + 0.5) / 64.0;
 }
 
+// a colour round the wheel, as a coated lens would tint it
+vec3 coating(float turn) {
+    vec3 hue = 0.5 + 0.5 * cos(6.28318 * (turn + uFlare.z + vec3(0.0, -0.3333, 0.3333)));
+    return mix(vec3(0.6), hue, 0.8 * uFlare.w);
+}
+
+// one reflection of the shutter's six-sided hole; brighter at its rim
+float ghost(vec2 p, float radius, float soft) {
+    vec2 q = abs(p);
+    float d = max(q.y, dot(q, vec2(0.866, 0.5))) / radius;
+    return smoothstep(1.0, 1.0 - soft, d) * (0.45 + 0.55 * d * d * d);
+}
+
+// the light a flare adds at a place, measured from the middle in long sides
+vec3 flared(vec2 p) {
+    float size = uFlare.y;
+    vec2 off = (p - uFlareAt) / size;
+    float d = length(off);
+    vec3 light = (uFlareInk * 0.5 + 0.5) * exp(-d * d * 2000.0) * 3.0;
+    light += uFlareInk * (0.55 * exp(-d * 14.0) + 0.16 * exp(-d * 3.5));
+
+    if (uFlares == 1) {
+        // where each lies on the line from the light through the middle, its size, and how strong
+        const vec3 GHOSTS[8] = vec3[8](
+            vec3(0.62, 0.028, 0.22), vec3(0.40, 0.013, 0.45),
+            vec3(0.18, 0.045, 0.12), vec3(-0.30, 0.022, 0.32),
+            vec3(-0.52, 0.065, 0.11), vec3(-0.86, 0.036, 0.24),
+            vec3(-1.20, 0.110, 0.08), vec3(-1.55, 0.050, 0.16)
+        );
+        for (int i = 0; i < 8; i++) {
+            vec3 g = GHOSTS[i];
+            float soft = i % 2 == 0 ? 0.35 : 0.12;
+            light += coating(float(i) * 0.23 + 0.05) * ghost(p - uFlareAt * g.x, g.y * size, soft) * g.z;
+        }
+        // a thin rainbow round the light
+        float band = (d - 0.3) / 0.022;
+        light += coating(0.35 - band * 0.16) * exp(-band * band) * 0.07;
+    } else if (uFlares == 2) {
+        float x = abs(off.x);
+        float y = abs(off.y);
+        light += (uFlareInk * 0.8 + 0.2) * exp(-y / 0.0028) * exp(-x * 2.2) * 1.6;
+        light += uFlareInk * exp(-y / 0.014) * exp(-x * 3.2) * 0.45;
+        for (int i = 0; i < 3; i++) {
+            vec2 at = p + uFlareAt * (0.45 + 0.5 * float(i));
+            light += uFlareInk * ghost(at * vec2(1.0, 0.45), (0.02 + 0.012 * float(i)) * size, 0.5) * 0.14;
+        }
+    } else {
+        // six blades, six long rays and six short
+        for (int i = 0; i < 6; i++) {
+            float turn = 0.2 + float(i) * 0.5236;
+            vec2 way = vec2(cos(turn), sin(turn));
+            float along = abs(dot(off, way));
+            float beside = abs(dot(off, vec2(-way.y, way.x)));
+            float fade = i % 2 == 0 ? 8.0 : 18.0;
+            vec3 tint = mix(uFlareInk, coating(along * 2.5), 0.25);
+            light += tint * exp(-beside / (0.0016 + 0.004 * exp(-along * 30.0))) * exp(-along * fade) * 1.3;
+        }
+    }
+    return light * uFlare.x;
+}
+
 // streaked, then split
 vec4 moved(vec2 spot, vec2 along, float jitter, bool done) {
     vec4 c = expose(spot, along, jitter, done);
@@ -427,7 +519,7 @@ vec4 tuned(vec3 c, vec2 lies, vec2 speck) {
         c = clamp(uAir + (c - uAir) * times, 0.0, 1.0);
     }
 
-    c *= uGain * vec3(1.0 + uWarm, 1.0, 1.0 - uWarm);
+    c *= uGain * uWhite;
     float was = clamp(luma(c), 0.0, 1.0);
     float nudge = uLift * (1.0 - was) * (1.0 - was) * was * 4.0 + uPull * was * was;
     // spares whatever is near black or white
@@ -449,9 +541,10 @@ vec4 tuned(vec3 c, vec2 lies, vec2 speck) {
     if (uIsFilm > 0.5) {
         float side = float(textureSize(uFilm, 0).x);
         vec3 lit = clamp(c + uShift + dust, 0.0, 1.0);
-        c = mix(c, textureLod(uFilm, (lit * (side - 1.0) + 0.5) / side, 0.0).rgb, uStrength);
+        c = mix(c + dust, textureLod(uFilm, (lit * (side - 1.0) + 0.5) / side, 0.0).rgb, uStrength);
     } else {
-        c = mix(c, inkAt(tone + dust), (1.0 - max(uKeep, red)) * uStrength);
+        // colours the style leaves alone get plain flecks
+        c = mix(c + dust, inkAt(tone + dust), (1.0 - max(uKeep, red)) * uStrength);
     }
 
     if (uSwatches > 0) c = recolour(clamp(c, 0.0, 1.0));
@@ -465,7 +558,7 @@ void main() {
     vec2 speck = at * uTexels;
     if (uPass == 1) {
         lies = clamp(lies, vec2(0.0), uSize);
-        colour = tuned(taken(lies, lodAt(lies), false).rgb, lies, speck);
+        colour = tuned(sharper(taken(lies, lodAt(lies), false).rgb, lies), lies, speck);
         return;
     }
     bool within = all(greaterThan(at, vec2(0.0))) && all(lessThan(at, uPicture));
@@ -491,14 +584,14 @@ void main() {
     vec3 own = glows ? bright(raw) : vec3(0.0);
 
     vec3 c;
-    if (uPass == 0) c = tuned(raw, lies, speck).rgb;
+    if (uPass == 0) c = tuned(sharper(raw, spot), lies, speck).rgb;
     else {
         vec4 held = moved(spot, along, jitter, true);
         c = held.rgb;
         float dust = dustAt(held.a, speck);
         c += uIsFilm > 0.5
-            ? vec3(dust * uStrength)
-            : (inkAt(held.a + dust) - inkAt(held.a)) * (1.0 - uKeep) * uStrength;
+            ? vec3(dust)
+            : mix(vec3(dust), inkAt(held.a + dust) - inkAt(held.a), (1.0 - uKeep) * uStrength);
         c = clamp(c, 0.0, 1.0);
     }
 
@@ -524,6 +617,12 @@ void main() {
         vec3 veil = 1.0 - exp(-(0.4 * near + 0.6 * far) * uMist * 3.0 * gain);
         lit += (1.0 - lit) * veil * mix(vec3(1.0), uGlowTint, 0.3);
         c = pow(lit, vec3(1.0 / 2.2));
+    }
+
+    if (uFlares > 0) {
+        vec3 lands = flared((at - uPicture * 0.5) / max(uPicture.x, uPicture.y));
+        vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2));
+        c = pow(1.0 - (1.0 - lit) * exp(-lands), vec3(1.0 / 2.2));
     }
 
     if (uLeaks == 1) {

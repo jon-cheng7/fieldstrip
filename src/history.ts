@@ -38,10 +38,12 @@ const NAMES: Record<keyof Look, string> = {
     midtones: 'Midtones',
     contrast: 'Contrast',
     clarity: 'Clarity',
+    sharpen: 'Sharpen',
     dehaze: 'Dehaze',
     highlights: 'Highlights',
     shadows: 'Shadows',
     warmth: 'Temp',
+    tint: 'Tint',
     saturation: 'Saturation',
     swatches: 'Colour',
     darkHue: 'Shadows hue',
@@ -67,6 +69,12 @@ const NAMES: Record<keyof Look, string> = {
     vignette: 'Vignette',
     vignetteSize: 'Vignette size',
     vignetteSoft: 'Vignette softness',
+    flareOn: 'Lens flare',
+    flareKind: 'Lens flare',
+    flareAt: 'Flare light',
+    flare: 'Flare brightness',
+    flareSize: 'Flare size',
+    flareHue: 'Flare hue',
     leakOn: 'Light leak',
     leak: 'Light leak',
     leakWay: 'Leak side',
@@ -124,8 +132,9 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
         (key) => before.look[key] !== after.look[key],
     );
     if (!same(was, now)) {
-        // the subject goes along with the perspective
-        if (looks.some((key) => key !== 'still')) return ['Start over', ''];
+        // these go along with the perspective
+        if (looks.some((key) => key !== 'still' && key !== 'flareAt'))
+            return ['Start over', ''];
         if (!same(was.tip, now.tip))
             return ['Perspective', isTipped(now.tip) ? '' : 'removed'];
         if (was.mirror !== now.mirror) return ['Flip', ''];
@@ -161,7 +170,7 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
     if (key === 'style') return [NAMES[key], styleOf(after.look.style).name];
     if (key === 'swatches')
         return describeSwatches(before.look.swatches, after.look.swatches);
-    if (key === 'leakShape') return [NAMES[key], ''];
+    if (key === 'leakShape' || key === 'flareAt') return [NAMES[key], ''];
     if (key === 'still') return [NAMES[key], value ? '' : 'removed'];
     if (typeof value === 'boolean') return [NAMES[key], value ? 'on' : 'off'];
     return [NAMES[key], String(value).replace('-', '−')];
