@@ -1,14 +1,19 @@
-// The colour split pad: red, green and blue lights that make white together. Drag red or blue away from green
+// The colour split pad. For Shift it's red, green and blue lights that make white together: drag red or blue away from green.
+// For Twist and Warp it's a white grid that comes apart the way the photo will
 
 import { el, pen } from './dom.ts';
 import { START, type Look } from './look.ts';
 import type { Change } from './panel.ts';
+import { drift } from './split.ts';
 
 /** css pixels to each of the pad's own */
 const CHUNK = 2;
 const EDGE = 6;
 /** each light's radius */
 const LAMP = 20;
+/** the grid's squares, and how thick its lines are */
+const SQUARE = 16;
+const LINE = 3;
 /** this near the middle nothing splits */
 const REST = 4;
 /** degrees from straight across or straight up that count as it */
@@ -38,6 +43,25 @@ export function buildSplitter(change: Change): {
         change(part, done);
     };
 
+    /** the grid with each colour gone its own way, more than it will in the photo or it wouldn't show */
+    function lit(c: number, x: number, y: number): boolean {
+        const turn = (look.splitWay * Math.PI) / 180;
+        const much = look.split / 100;
+        const far: [number, number] =
+            look.splitKind === 'twist'
+                ? [Math.cos(turn) * much * 0.3, Math.sin(turn) * much * 0.3]
+                : [much * 9, turn];
+        const [dx, dy] =
+            c === 1
+                ? [0, 0]
+                : drift(look.splitKind, far, canvas.width, x, y, 1 - c);
+        const on = (v: number): boolean => {
+            const at = v + LINE / 2;
+            return at - Math.floor(at / SQUARE) * SQUARE < LINE;
+        };
+        return on(x - dx) || on(y - dy);
+    }
+
     /** where red is, from the middle */
     function red(): { x: number; y: number } {
         const turn = (look.splitWay * Math.PI) / 180;
@@ -58,18 +82,33 @@ export function buildSplitter(change: Change): {
             { x: 0, y: 0 },
             { x: -x, y: -y },
         ];
+        const shifts = look.splitKind === 'shift';
         for (let j = 0, i = 0; j < height; j++)
             for (let k = 0; k < width; k++, i += 4) {
                 const across = k + 0.5 - width / 2;
                 const down = j + 0.5 - height / 2;
                 lamps.forEach((lamp, c) => {
-                    const lit =
-                        Math.hypot(across - lamp.x, down - lamp.y) < LAMP;
-                    image.data[i + c] = lit ? 255 : [20, 25, 28][c]!;
+                    const on = shifts
+                        ? Math.hypot(across - lamp.x, down - lamp.y) < LAMP
+                        : lit(c, across, down);
+                    image.data[i + c] = on ? 255 : [20, 25, 28][c]!;
                 });
                 image.data[i + 3] = 255;
             }
         ctx.putImageData(image, 0, 0);
+        if (shifts) return;
+        const square = (half: number, colour: string): void => {
+            ctx.fillStyle = colour;
+            ctx.fillRect(
+                Math.round(width / 2 + x) - half,
+                Math.round(height / 2 + y) - half,
+                half * 2,
+                half * 2,
+            );
+        };
+        square(6, '#14191c');
+        square(5, '#fff');
+        square(3, getComputedStyle(canvas).getPropertyValue('--fs-accent'));
     }
 
     function show(): void {
@@ -103,7 +142,7 @@ export function buildSplitter(change: Change): {
         if (e.button !== 0) return;
         const at = place(e);
         const { x, y } = red();
-        hand = at.x * x + at.y * y < 0 ? -1 : 1;
+        hand = look.splitKind === 'shift' && at.x * x + at.y * y < 0 ? -1 : 1;
         canvas.setPointerCapture(e.pointerId);
         follow(e);
     });

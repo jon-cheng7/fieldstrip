@@ -16,6 +16,9 @@ export interface Swatch {
 }
 
 /** an ellipse on the photo */
+/** the colours slide apart, turn against each other, or each drift on their own */
+export type SplitKind = 'shift' | 'twist' | 'warp';
+
 export type FlareKind = 'ghosts' | 'streak' | 'star';
 
 export interface Oval {
@@ -75,6 +78,7 @@ export interface Look {
     /** only the subject streaks and splits, not what's around it */
     invert: boolean;
     /** the colour split: how far apart, and which way red goes in degrees */
+    splitKind: SplitKind;
     split: number;
     splitWay: number;
     /** off, it keeps its settings for next time */
@@ -86,12 +90,22 @@ export interface Look {
     vignetteSoft: number;
     flareOn: boolean;
     flareKind: FlareKind;
-    /** the light it comes from, as shares of the photo's width and height */
+    /** the light it comes from, as shares of the photo's width and height; it can be past the edges */
     flareAt: { x: number; y: number };
     flare: number;
     flareSize: number;
     /** 0 is the kind's own colour; -100 and 100 meet halfway round the wheel */
     flareHue: number;
+    oilOn: boolean;
+    oil: number;
+    oilBands: number;
+    /** thinner below 0, thicker above */
+    oilHue: number;
+    ribsOn: boolean;
+    ribs: number;
+    /** degrees anticlockwise from the right; the ribs run across it */
+    ribsWay: number;
+    ribsWide: number;
     leakOn: boolean;
     /** the light leak: how far in it comes, and from which side in degrees */
     leak: number;
@@ -164,6 +178,7 @@ export const START: Look = {
     feather: 40,
     invert: false,
     split: 0,
+    splitKind: 'shift',
     splitWay: 0,
     vignetteOn: false,
     vignette: -40,
@@ -175,6 +190,14 @@ export const START: Look = {
     flare: 50,
     flareSize: 50,
     flareHue: 0,
+    oilOn: false,
+    oil: 50,
+    oilBands: 60,
+    oilHue: 0,
+    ribsOn: false,
+    ribs: 50,
+    ribsWay: 0,
+    ribsWide: 30,
     leakOn: false,
     leak: 50,
     leakWay: 0,

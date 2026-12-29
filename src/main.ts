@@ -5,7 +5,7 @@ import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './style.css';
 import { AUTO, meter, type Spot } from './auto.ts';
-import { bent, carried, FLAT } from './bend.ts';
+import { bent, carried, FLAT, isNear } from './bend.ts';
 import { BARE, matOf, reshaped } from './border.ts';
 import { button, el } from './dom.ts';
 import { buildDrop } from './drop.ts';
@@ -39,6 +39,7 @@ import { buildSave } from './save.ts';
 import { buildStage } from './stage.ts';
 import { buildStrip } from './strip.ts';
 import { cssOf } from './swatches.ts';
+import { merge, Mismatch } from './trichrome.ts';
 import { keepWork, lastWork, type Work } from './work.ts';
 
 let photo = testCard();
@@ -230,17 +231,16 @@ const panel = buildPanel(
             sunFrom = look.flareAt;
         },
         move: (x, y) => {
-            const spot = stage.spot(x, y, 0);
-            if (spot)
-                change(
-                    {
-                        flareAt: {
-                            x: spot.x / photo.width,
-                            y: spot.y / photo.height,
-                        },
+            const at = stage.place(x, y);
+            change(
+                {
+                    flareAt: {
+                        x: at.x / photo.width,
+                        y: at.y / photo.height,
                     },
-                    false,
-                );
+                },
+                false,
+            );
             return null;
         },
         drop: (kept) => change(kept ? {} : { flareAt: sunFrom }, true),
@@ -399,7 +399,10 @@ function reframe(next: Frame, done: boolean): void {
         look = {
             ...look,
             still: look.still && along(look.still),
-            flareAt: look.flareOn ? along(look.flareAt) : look.flareAt,
+            flareAt:
+                look.flareOn && isNear(look.flareAt)
+                    ? along(look.flareAt)
+                    : look.flareAt,
         };
     }
     frame = next;
@@ -522,12 +525,39 @@ function show(next: Photo, work: Work | null = null): void {
     redraw();
 }
 
-async function open(file: File | undefined): Promise<void> {
+/** goes up with every photo asked for, so a slow one can't replace a later one */
+let asked = 0;
+
+/** one photo, or three shots to merge */
+async function open(files: File[]): Promise<void> {
+    const [file] = files;
     if (!file) return;
+    if (files.length !== 1 && files.length !== 3) {
+        stage.say('Open one photo, or three shots to merge.');
+        return;
+    }
+    const ours = ++asked;
     try {
-        show(await openPhoto(file));
-    } catch {
-        stage.say("That file won't open here. Try a JPEG, PNG or WebP.");
+        if (files.length === 3) {
+            stage.say('Merging three shots…');
+            // long enough for the words to show
+            await new Promise((next) => setTimeout(next, 50));
+        }
+        const next = await openPhoto(
+            files.length === 3 ? await merge(files) : file,
+        );
+        if (ours !== asked) return letGo(next);
+        show(next);
+        if (files.length === 3) stage.say('');
+    } catch (error) {
+        if (ours !== asked) return;
+        stage.say(
+            error instanceof Mismatch
+                ? 'The three shots need to be the same shape.'
+                : files.length === 3
+                  ? "Those three won't merge here. Try JPEG, PNG or WebP."
+                  : "That file won't open here. Try a JPEG, PNG or WebP.",
+        );
     }
 }
 
@@ -546,11 +576,15 @@ function key(
 const picker = el('input');
 picker.type = 'file';
 picker.accept = 'image/*';
+picker.multiple = true;
 picker.addEventListener('change', () => {
-    void open(picker.files?.[0]);
+    // a copy, as clearing the picker empties its list
+    void open([...(picker.files ?? [])]);
     picker.value = '';
 });
 
+const openKey = key('open', 'Open', () => picker.click());
+openKey.title = 'One photo, or three shots to merge';
 const title = el('span', 'fs-title');
 const size = el('span', 'fs-size');
 const undoKey = key('undo', 'Undo', () => stepBy(-1));
@@ -667,7 +701,7 @@ window.addEventListener('dragleave', (e) => {
 window.addEventListener('drop', (e) => {
     e.preventDefault();
     document.body.classList.remove('fs-dropping');
-    void open(e.dataTransfer?.files[0]);
+    void open([...(e.dataTransfer?.files ?? [])]);
 });
 
 wear(lastFinish());
@@ -676,7 +710,7 @@ app.append(
         'header',
         'fs-bar',
         el('h1', 'fs-logo', icon('logo', 2), el('span', '', 'Fieldstrip')),
-        key('open', 'Open', () => picker.click()),
+        openKey,
         el('div', 'fs-file', title, size),
         undoKey,
         redoKey,

@@ -42,6 +42,8 @@ export interface Stage {
     isClose(): boolean;
     /** screen pixels to each of the picture's */
     zoom(): number;
+    /** where a point on the page is in the photo, in its pixels, even past its edges */
+    place(x: number, y: number): Point;
     /** the photo under a ring on the page; null when its middle is off the picture */
     spot(x: number, y: number, reach: number): Spot | null;
     /** between the whole picture and its true size, around the middle */
@@ -515,6 +517,16 @@ export function buildStage(hears: StageHears): Stage {
         };
     }
 
+    /** and back: a point on the page, in photo pixels */
+    function onPhoto(x: number, y: number): Point {
+        const at = under(x, y);
+        const { from, turn } = framed(size, frame);
+        return {
+            x: from[0] + turn[0] * at.x + turn[2] * at.y,
+            y: from[1] + turn[1] * at.x + turn[3] * at.y,
+        };
+    }
+
     function drawGrid(): void {
         const { x, y } = view;
         const box = [x, y, shown.width, shown.height];
@@ -876,17 +888,17 @@ export function buildStage(hears: StageHears): Stage {
         view: () => view,
         isClose: () => zoom !== null,
         zoom: () => zoom ?? fitted,
+        place: onPhoto,
         spot: (x, y, reach) => {
             const at = under(x, y);
-            const { width, height, from, turn } = framed(size, frame);
+            const { width, height } = framed(size, frame);
             if (at.x < 0 || at.y < 0 || at.x > width || at.y > height)
                 return null;
             const edge = canvas.getBoundingClientRect();
             if (x < edge.left || x > edge.right) return null;
             if (y < edge.top || y > edge.bottom) return null;
             return {
-                x: from[0] + turn[0] * at.x + turn[2] * at.y,
-                y: from[1] + turn[1] * at.x + turn[3] * at.y,
+                ...onPhoto(x, y),
                 reach: reach * sharpness() * view.scale,
             };
         },

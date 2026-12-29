@@ -1,5 +1,5 @@
 // Finds the shapes in a photo, for Clarity: how much lighter or darker each place is than what's round it.
-// Strong edges are left out, or they'd glow
+// Strong edges are left out, or they'd glow. Its broad light and dark is kept too, for the oil film
 
 import { pen } from './dom.ts';
 
@@ -8,6 +8,8 @@ export interface Relief {
     height: number;
     /** above 0 where it's lighter than its surroundings */
     data: Float32Array<ArrayBuffer>;
+    /** the photo's light with everything small smoothed away, 0 at its darkest and 1 at its lightest */
+    broad: Float32Array<ArrayBuffer>;
 }
 
 /** the long side it is worked out at; what's finer than this is left to the photo */
@@ -55,6 +57,18 @@ export function blur(
     return pass(pass(from, width, 1, height, width), height, width, width, 1);
 }
 
+function stretched(from: Float32Array): Float32Array<ArrayBuffer> {
+    let low = Infinity;
+    let high = -Infinity;
+    for (const v of from) {
+        low = Math.min(low, v);
+        high = Math.max(high, v);
+    }
+    // a photo of one flat tone stays nearly flat
+    const range = Math.max(0.1, high - low);
+    return Float32Array.from(from, (v) => (v - low) / range);
+}
+
 /** a guided filter: it smooths texture away but follows edges, and what it took away is the relief */
 export function carve({ width, height, data }: ImageData): Relief {
     const reach = Math.max(1, Math.round(Math.max(width, height) * AROUND));
@@ -80,11 +94,15 @@ export function carve({ width, height, data }: ImageData): Relief {
         width,
         height,
         data: light.map((v, i) => v - slope[i]! * v - rest[i]!),
+        broad: stretched(soft(soft(mean))),
     };
 }
 
 /** the photo's pixels, shrunk to fit a long side */
-export function smaller(photo: HTMLCanvasElement, long: number): ImageData {
+export function smaller(
+    photo: HTMLCanvasElement | ImageBitmap,
+    long: number,
+): ImageData {
     const scale = Math.min(1, long / Math.max(photo.width, photo.height));
     const small = document.createElement('canvas');
     small.width = Math.max(1, Math.round(photo.width * scale));

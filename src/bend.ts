@@ -49,6 +49,10 @@ export interface Bend {
 
 export const isTipped = ({ x, y }: Tip): boolean => x !== 0 || y !== 0;
 
+/** on the photo, or not far off it; further out, a tip can throw a place anywhere */
+export const isNear = ({ x, y }: { x: number; y: number }): boolean =>
+    Math.abs(x - 0.5) <= 0.75 && Math.abs(y - 0.5) <= 0.75;
+
 function through(g: Grid, [x, y]: Point): Point {
     const z = g[2] * x + g[5] * y + g[8];
     return [(g[0] * x + g[3] * y + g[6]) / z, (g[1] * x + g[4] * y + g[7]) / z];

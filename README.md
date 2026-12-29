@@ -4,6 +4,12 @@ A photo editor in the browser, built around strong styles, quick edits and grain
 
 The photo you're on, its edits and its history are kept in the browser, so a refresh or a closed tab brings them back. Only one is kept: opening another photo replaces it.
 
+## Trichrome
+
+Open or drop three shots of the same scene together, and they merge into one photo: red from the first, green from the second and blue from the third, in the order of their file names. Whatever stayed still keeps its own colours, and whatever moved, such as waves, clouds or people, comes apart into bright ones. It's how some of the first colour photos were made, and what a Harris shutter does.
+
+Shots taken by hand are lined up first, for sliding, turning and a little zoom, and the edges they don't share are trimmed. If one came out a little brighter than the others, it's dimmed to match. A tripod or a quick burst still works best. The merged photo is edited and kept like any other.
+
 ## The grain
 
 Film grain isn't laid over the picture; the picture is made of it. When the page opens, it scatters thousands of lumpy crystals until a patch of film is full. Brighter tones develop more of those same crystals, so the grain is strongest in the middle tones and leaves pure black and white clean. The graphics card then develops the photo through that patch, once for brightness and once for each colour.
@@ -66,7 +72,7 @@ The parts are also icons along the top of the menu, for swapping between menus w
 
 - **Filter:** your photo in every style, and the style's shift and strength. **Save look** keeps all your settings as a card of your own, but not the framing or the subject. Double-click its name to change it
 - **Lens:** every tweak to the photo: exposure, contrast, midtones, highlights, shadows, clarity, sharpen, dehaze, temp, tint and saturation. Tint takes a green cast off indoor light, or a pink one. Sharpen works on the finest detail at the size you're looking at, so click the photo for true size to judge a full-size export. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are below
-- **Shutter:** effects: long exposure, colour split, lens flare, light leaks and vignette, as below. They always come after the style and everything in Lens
+- **Shutter:** effects: long exposure, colour split, lens flare, oil film, ribbed glass, light leaks and vignette, as below. They always come after the style and everything in Lens
 - **Film:** grain, and halation: the glow film gives bright lights
 - **Body:** crop, level, perspective, turn and flip, border, the photo's details, the finish, and starting over
 
@@ -74,13 +80,17 @@ The parts are also icons along the top of the menu, for swapping between menus w
 
 **Long exposure**, in the Shutter menu, streaks the photo as if the camera moved while the shutter was open. Drag on the pad for the direction and how far; lights leave bright trails, as they do on film. Grain stays crisp, as it's on the film.
 
-**Colour split** pulls the photo's red, green and blue apart, as if each was shot a moment after the last. Drag the red or blue light on the pad away from green. It splits the finished colours, so the fringes stay bright in every style.
+**Colour split** pulls the photo's red, green and blue apart, in one of three ways. **Shift** slides them, as if each was shot a moment after the last: drag the red or blue light on the pad away from green. **Twist** keeps the middle sharp and breaks up the edges: drag across to turn red and blue against each other, and up or down to make one bigger than the other. **Warp** lets red and blue drift by themselves, like a badly tuned TV: drag out for more, and round to change the pattern. It splits the finished colours, so the fringes stay bright in every style.
 
 **Subject** keeps something out of both. Press the pencil beside its name and drag an ellipse over it, corner to corner. The pencil then becomes a ×, to clear it and draw again. On the photo, drag the dot to move it, the solid line to resize it, or the dashed line to feather it; **Feather** does the same from the menu. **Invert** streaks and splits only what's inside it.
 
-Lens flare, Light leak and Vignette fold away until you tick them. Unticked, each keeps its settings for next time.
+Lens flare, Oil film, Ribbed, Light leak and Vignette fold away until you tick them. Unticked, each keeps its settings for next time.
 
-**Lens flare** is a bright light bouncing about inside the lens. Drag the little sun onto a light in your photo; it stays there however you crop or turn it, or straighten its perspective. **Ghosts** throws a line of reflections through the middle of the picture, **Streak** is the long blue line of a cinema lens, and **Star** gives the light sharp rays. The style thumbnails don't show it.
+**Lens flare** is a bright light bouncing about inside the lens. Drag the little sun onto a light in your photo, or past its edge for one just out of shot; it stays there however you crop or turn it, or straighten its perspective. **Ghosts** throws a line of reflections through the middle of the picture, **Streak** is the long blue line of a cinema lens, and **Star** gives the light sharp rays. The style thumbnails don't show it.
+
+**Oil film** is the rainbow sheen of petrol on water. Its colours follow the photo's own light and shapes, so they bend round things. **Bands** is how many times the rainbow repeats, and **Hue** makes the film thinner or thicker, which moves the colours along. The style thumbnails don't show it.
+
+**Ribbed** puts fluted glass in front of the picture, which slices it into strips. Drag the knob round to turn the ribs, and out to widen them. The style thumbnails don't show it.
 
 **Light leak**, below it, fogs the film as if the camera's back had been opened. Drag the knob in from any side of the pad to let light in there. It has its own brightness and hue, and **New shape** gives you a different leak. The side is the picture's, so cropping or turning the photo leaves the leak at the edge. The style thumbnails don't show it, or the vignette.
 
@@ -110,6 +120,8 @@ Press it to go by the whole picture, or drag its ring onto your subject. The pho
 
 ## Films
 
+Flamingo is after infrared film, which turned leaves pink. A photo has no infrared in it, so it's guessed from how leafy a colour looks, and anything else that green turns pink too.
+
 Portra, Kodachrome, Phoenix and Lomo Purple are real films, by their colours; grain and halation are yours to add. Shift works as exposure on them.
 
 Their colour tables are adapted from the [Fotufilm](https://fotufilm.com) film profiles, copyright 2026 MUAStudio Inc., and shared under the same licence, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). `src/films/LICENCE.txt` says what was changed. Photos made with them need no credit.
@@ -126,6 +138,8 @@ pnpm dev
 ## Files
 
 - `src/main.ts`: puts the page together; the top bar, compare, opening photos
+- `src/trichrome.ts`: merges three shots into one photo
+- `src/align.ts`: lines up shots taken by hand
 - `src/stage.ts`: the photo, and everything done by dragging it
 - `src/tools.ts`: the tool bar, and the options beside each tool
 - `src/frame.ts`: the sums behind turning, flipping, tilting and cropping
@@ -154,16 +168,19 @@ pnpm dev
 - `src/streak.ts`: the long exposure, and its small copy for the thumbnails
 - `src/shaker.ts`: the long exposure pad
 - `src/subject.ts`: the subject's ellipse, its feather and how it's dragged
+- `src/infrared.ts`: Flamingo's colours
 - `src/split.ts`: the colour split, and its small copy for the thumbnails
 - `src/splitter.ts`: the colour split pad
 - `src/flare.ts`: the lens flare
 - `src/leak.ts`: the light leak
 - `src/leaker.ts`: the light leak pad
+- `src/glass.ts`: ribbed glass
+- `src/ribber.ts`: the ribbed glass pad
 - `src/grade.ts`: tints the shadows, midtones and highlights
 - `src/grader.ts`: the grading pad, and its sliders
 - `src/slider.ts`: one slider
 - `src/films.ts`: looks colours up in the films' tables, in `src/films/`
-- `src/clarity.ts`: finds the shapes in a photo, for Clarity
+- `src/clarity.ts`: finds the shapes in a photo, for Clarity and the oil film
 - `src/haze.ts`: finds how thick the haze is across a photo, for Dehaze
 - `src/halation.ts`: gathers the bright light in a photo, for the glow
 - `src/grain.ts`: grows the film grain, in `src/grain.worker.ts` so the page stays smooth

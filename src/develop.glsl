@@ -46,7 +46,8 @@ uniform float uPhotoLod;
 
 // the long exposure: from a streak's middle to its end in picture pixels
 uniform vec2 uStreak;
-// the colour split: how far red goes in picture pixels; blue goes the other way
+// the colour split: 0 slides, 1 twists and 2 warps, and what splitOf() in split.ts gives for each
+uniform int uSplitKind;
 uniform vec2 uSplit;
 // the subject, which stays put: its middle in the photo's pixels and how far its edge fades, 0 for none
 // and below 0 when it's all that moves,
@@ -121,6 +122,14 @@ uniform int uFlares;
 uniform vec2 uFlareAt;
 uniform vec4 uFlare;
 uniform vec3 uFlareInk;
+
+// the oil film's strength, bands and hue
+uniform vec3 uOil;
+
+// the ribs: which way they repeat, how wide each is and how strongly they bend, in long sides
+uniform vec4 uRibs;
+// how much smaller the glass makes things, in mipmap levels
+float shrunk = 0.0;
 
 uniform int uLeaks;
 uniform vec4 uLeak;
@@ -197,9 +206,9 @@ vec2 source(vec2 lies) {
 
 // how much smaller to look for it there, as perspective shrinks some places more than others
 float lodAt(vec2 lies) {
-    if (uStraightArea == 0.0) return uPhotoLod;
+    if (uStraightArea == 0.0) return uPhotoLod + shrunk;
     float deep = (uStraight * vec3(lies / uSize, 1.0)).z;
-    return max(0.0, uPhotoLod + 0.5 * log2(uStraightArea / (deep * deep * deep)));
+    return max(0.0, uPhotoLod + 0.5 * log2(uStraightArea / (deep * deep * deep))) + shrunk;
 }
 
 // one size of a small texture, smoothed so its pixels never show
@@ -241,7 +250,7 @@ vec4 taken(vec2 lies, float lod, bool done) {
 // the photo's finest detail made clearer, at whatever size it's drawn
 vec3 sharper(vec3 c, vec2 lies) {
     if (uSharpen == 0.0) return c;
-    float far = max(1.0, uScale);
+    float far = max(1.0, uScale) * exp2(shrunk);
     float lod = lodAt(lies);
     float own = luma(c);
     float sum = own * 4.0;
@@ -265,7 +274,7 @@ vec3 sharper(vec3 c, vec2 lies) {
 // the photo with the shutter held open; matches streaked() in streak.ts
 vec4 expose(vec2 lies, vec2 along, float jitter, bool done) {
     float far = length(along) * 2.0;
-    float least = done ? 0.0 : lodAt(lies);
+    float least = done ? shrunk : lodAt(lies);
     vec4 plain = taken(lies, least, done);
     if (far < uScale) return plain;
     int steps = int(clamp(far / uScale / 1.5, 2.0, 96.0));
@@ -286,6 +295,11 @@ vec4 expose(vec2 lies, vec2 along, float jitter, bool done) {
     if (all == 0.0) return plain;
     sum /= all;
     return pow(sum / (1.0 + 0.8 * sum), vec4(1.0 / 2.2));
+}
+
+// a place past the edges, brought back in as if mirrored
+vec2 inside(vec2 lies) {
+    return clamp(uSize - abs(uSize - abs(lies)), vec2(0.0), uSize);
 }
 
 // where a colour that moved came from, past the edges as if mirrored; matches splitUp() in split.ts
@@ -490,13 +504,65 @@ vec3 flared(vec2 p) {
     return light * uFlare.x;
 }
 
+// the colours an oil film throws back: light off its top and bottom meets, and each colour cancels
+// at its own thickness. The film is thicker where the photo is lighter, and it runs a little
+vec3 oiled(vec2 lies) {
+    vec2 spot = source(lies);
+    vec2 p = spot * uSize / max(uSize.x, uSize.y);
+    vec2 q = p * 5.0;
+    q += 0.7 * vec2(sin(q.y * 1.3 + 0.8), sin(q.x * 1.1 + 2.1));
+    q += 0.35 * vec2(sin(q.y * 2.9 + 4.0), sin(q.x * 2.3 + 1.2));
+    float run = sin(q.x + 0.6 * q.y) * 0.5 + sin(q.y * 1.7 - 0.4 * q.x) * 0.3;
+    vec2 shape = smoothly(uRelief, spot, 0.0).rg;
+    float thick = shape.g + shape.r * 0.4 + run * 0.16;
+    // in nanometres, there and back
+    float path = 560.0 + uOil.z * 280.0 + thick * mix(250.0, 3200.0, uOil.y * uOil.y);
+    vec3 turns = path / vec3(640.0, 540.0, 450.0);
+    // thicker film goes paler, as more colours overlap
+    return 0.5 - 0.5 * cos(6.28318 * turns) * exp(-turns * turns * 0.012);
+}
+
+// where in the picture you see through the glass, in picture pixels; matches the reach in glass.ts.
+// shade is how much light gets through, and how much the glass adds
+vec2 glassy(vec2 at, out vec2 shade) {
+    shade = vec2(1.0, 0.0);
+    float side = max(uPicture.x, uPicture.y);
+    vec2 p = (at - uPicture * 0.5) / side;
+
+    if (uRibs.w > 0.0) {
+        float u = dot(p, uRibs.xy) / uRibs.z + 0.5;
+        float g = fract(u) * 2.0 - 1.0;
+        p += uRibs.xy * uRibs.z * uRibs.w * g * (0.5 + g * g);
+        // it only squeezes one way, so half of that is kept sharp
+        shrunk += 0.5 * log2(1.0 + uRibs.w * (1.0 + 6.0 * g * g));
+        float seam = pow(abs(g), 8.0);
+        shade.x *= 1.0 - 0.35 * uRibs.w * seam;
+        float gleam = (g + 0.62) / 0.14;
+        shade.y += 0.06 * uRibs.w * exp(-gleam * gleam);
+    }
+    return p * side + uPicture * 0.5;
+}
+
+// how far a colour goes from a place, in picture pixels; way is 1 for red and -1 for blue. Matches drift() in split.ts
+vec2 drift(vec2 lies, float way) {
+    if (uSplitKind == 0) return uSplit * way;
+    vec2 at = transpose(uTurn) * (lies - uFrom) - uPicture * 0.5;
+    if (uSplitKind == 1) return (uSplit.x * vec2(-at.y, at.x) + uSplit.y * at) * way;
+    vec2 u = at / max(uPicture.x, uPicture.y) * 7.0 + way * vec2(1.3, -2.1);
+    float b = uSplit.y;
+    vec2 p = u + 0.8 * vec2(sin(u.y * 0.9 + b + way), sin(u.x * 1.1 - b + 2.0));
+    return uSplit.x * vec2(
+        0.65 * sin(p.y + b) + 0.35 * sin(p.x * 1.9 - b + 4.0 * way),
+        0.65 * sin(p.x - b + 1.0) + 0.35 * sin(p.y * 2.1 + b - way)
+    );
+}
+
 // streaked, then split
 vec4 moved(vec2 spot, vec2 along, float jitter, bool done) {
     vec4 c = expose(spot, along, jitter, done);
     if (uSplit != vec2(0.0)) {
-        vec2 far = uTurn * uSplit;
-        c.r = expose(apart(spot, -far), along, jitter, done).r;
-        c.b = expose(apart(spot, far), along, jitter, done).b;
+        c.r = expose(apart(spot, -(uTurn * drift(spot, 1.0))), along, jitter, done).r;
+        c.b = expose(apart(spot, -(uTurn * drift(spot, -1.0))), along, jitter, done).b;
     }
     return c;
 }
@@ -573,9 +639,16 @@ void main() {
 
     // the crystals are what the picture is made of, so edges break along them
     vec2 from = at;
+    vec2 shade = vec2(1.0, 0.0);
+    bool glazed = uRibs.w > 0.0;
+    if (glazed) {
+        from = glassy(at, shade);
+        lies = inside(uFrom + uTurn * from);
+    }
     if (uKind == 1)
         from += vec2(stray(0.5, speck, 11u), stray(0.5, speck, 12u)) * uCrystal * 2.5 * uAmount;
     vec2 spot = uFrom + uTurn * from;
+    if (glazed) spot = inside(spot);
     vec2 along = uTurn * uStreak * moves(lies);
     // each pixel starts its streak a little apart, or the steps would show
     float jitter = float(scramble(ivec2(floor(at / uScale)), 7u) & 1023u) / 1024.0;
@@ -593,6 +666,22 @@ void main() {
             ? vec3(dust)
             : mix(vec3(dust), inkAt(held.a + dust) - inkAt(held.a), (1.0 - uKeep) * uStrength);
         c = clamp(c, 0.0, 1.0);
+    }
+
+    if (glazed) {
+        vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2)) * shade.x;
+        c = pow(lit + (1.0 - lit) * shade.y, vec3(1.0 / 2.2));
+    }
+
+    if (uOil.x > 0.0) {
+        vec3 film = oiled(lies);
+        vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2));
+        // it tints what's behind it, and shines a little of its own
+        vec3 tinted = lit * film / max(luma(film), 0.2);
+        vec3 sheen = film * film * (0.05 + 0.25 * sqrt(luma(lit)));
+        lit = mix(lit, tinted, uOil.x * 0.75);
+        lit += (1.0 - clamp(lit, 0.0, 1.0)) * sheen * uOil.x;
+        c = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 2.2));
     }
 
     if (uVignette != 0.0) {

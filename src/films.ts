@@ -1,11 +1,12 @@
 // What each film turns every colour into, as cubes of colours to look up and blend between.
-// The tables are adapted from Fotufilm's profiles; see films/LICENCE.txt
+// The packed tables are adapted from Fotufilm's profiles; see films/LICENCE.txt
 
 import packed from './films/tables.bin?url&inline';
+import { infrared } from './infrared.ts';
 
 /** in the order the tables are packed */
 const FILMS = ['portra', 'kodachrome', 'phoenix', 'purple'] as const;
-export type Film = (typeof FILMS)[number];
+export type Film = (typeof FILMS)[number] | 'infrared';
 
 /** colours along each side of a cube */
 export const SIDE = 17;
@@ -15,8 +16,20 @@ const all = Uint8Array.from(atob(packed.slice(packed.indexOf(',') + 1)), (c) =>
     c.charCodeAt(0),
 );
 
+const flamingo = Uint8Array.from({ length: LENGTH }, (_, i) => {
+    const at = Math.floor(i / 3);
+    const most = SIDE - 1;
+    const made = infrared(
+        (at % SIDE) / most,
+        (Math.floor(at / SIDE) % SIDE) / most,
+        Math.floor(at / SIDE ** 2) / most,
+    );
+    return Math.round(made[i % 3]! * 255);
+});
+
 /** a film's colours as rgb bytes; red moves fastest, then green, then blue */
 export function tableOf(film: Film): Uint8Array<ArrayBuffer> {
+    if (film === 'infrared') return flamingo;
     const from = FILMS.indexOf(film) * LENGTH;
     return all.subarray(from, from + LENGTH);
 }

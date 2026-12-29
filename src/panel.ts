@@ -27,6 +27,7 @@ import { START, type Dial, type Look, type Swatch } from './look.ts';
 import type { PartName } from './model.ts';
 import type { Photo } from './photo.ts';
 import { TONES, toneColour } from './preview.ts';
+import { buildRibber } from './ribber.ts';
 import { buildShaker } from './shaker.ts';
 import { buildSlider, buildValue } from './slider.ts';
 import { buildSplitter } from './splitter.ts';
@@ -93,7 +94,7 @@ const heading = (name: string): Control => ({
     sync: () => {},
 });
 
-function choice<K extends 'grain' | 'format' | 'flareKind'>(
+function choice<K extends 'grain' | 'format' | 'flareKind' | 'splitKind'>(
     name: string,
     key: K,
     options: [Look[K], string][],
@@ -108,7 +109,14 @@ function choice<K extends 'grain' | 'format' | 'flareKind'>(
 /** an effect to switch on by its name; off, it folds away, or stays and goes grey */
 function effect(
     name: string,
-    key: 'vignetteOn' | 'leakOn' | 'flareOn' | 'halationOn' | 'grainOn',
+    key:
+        | 'vignetteOn'
+        | 'leakOn'
+        | 'flareOn'
+        | 'oilOn'
+        | 'ribsOn'
+        | 'halationOn'
+        | 'grainOn',
     off: 'folds' | 'greys',
     change: Change,
     ...inside: Control[]
@@ -319,6 +327,16 @@ export function buildPanel(
             heading('Long exposure'),
             buildShaker(change),
             heading('Colour split'),
+            choice(
+                'Kind of split',
+                'splitKind',
+                [
+                    ['shift', 'Shift'],
+                    ['twist', 'Twist'],
+                    ['warp', 'Warp'],
+                ],
+                change,
+            ),
             buildSplitter(change),
             {
                 node: subject,
@@ -344,6 +362,23 @@ export function buildPanel(
                 slider('Brightness', 'flare', 0, change),
                 slider('Size', 'flareSize', 0, change),
                 slider('Hue', 'flareHue', -100, change),
+            ),
+            effect(
+                'Oil film',
+                'oilOn',
+                'folds',
+                change,
+                slider('Strength', 'oil', 0, change),
+                slider('Bands', 'oilBands', 0, change),
+                slider('Hue', 'oilHue', -100, change),
+            ),
+            effect(
+                'Ribbed',
+                'ribsOn',
+                'folds',
+                change,
+                buildRibber(change),
+                slider('Strength', 'ribs', 0, change),
             ),
             effect(
                 'Light leak',
@@ -550,6 +585,7 @@ export function buildPanel(
             [
                 'split',
                 'splitWay',
+                'splitKind',
                 'vignetteOn',
                 'vignette',
                 'vignetteSize',
@@ -565,6 +601,14 @@ export function buildPanel(
                 'flare',
                 'flareSize',
                 'flareHue',
+                'oilOn',
+                'oil',
+                'oilBands',
+                'oilHue',
+                'ribsOn',
+                'ribs',
+                'ribsWay',
+                'ribsWide',
                 'leakOn',
                 'leak',
                 'leakWay',

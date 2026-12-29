@@ -18,7 +18,7 @@ export interface Style {
     keepReds: number;
     /** black and white film has one layer, so its grain has no colour */
     oneLayer?: boolean;
-    /** a real film, which turns every colour into another; it has no stops */
+    /** a film, which turns every colour into another; it has no stops */
     film?: Film;
     /** for Auto: the settings that suit a well-exposed photo, when they are not all 0 */
     best?: Partial<Record<Dial, number>>;
@@ -131,6 +131,14 @@ export const STYLES: Style[] = [
         keep: 0,
         keepReds: 0,
         oneLayer: true,
+    },
+    {
+        id: 'flamingo',
+        name: 'Flamingo',
+        stops: [],
+        keep: 0,
+        keepReds: 0,
+        film: 'infrared',
     },
     {
         id: 'portra',

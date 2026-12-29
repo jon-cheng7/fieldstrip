@@ -43,6 +43,7 @@ const seen = (look: Look, frame: Frame): string =>
         look.swatches,
         look.split,
         look.splitWay,
+        look.splitKind,
         look.streak,
         look.way,
         look.still,
@@ -217,14 +218,19 @@ export function buildStrip(hears: StripHears): Strip {
         look: Look,
         frame: Frame,
     ): ImageData {
-        const { width, height, turn } = framed(photo, frame);
+        const { width, height, from, turn } = framed(photo, frame);
         const shrunk = photo.thumb.width / photo.width;
+        const [a, b, c, d] = turn;
         const side = Math.max(width, height) * shrunk;
         return splitUp(
             streaked(image, look, turn, side, STEPS),
             look,
             turn,
             side,
+            [
+                (from[0] + (a * width + c * height) / 2) * shrunk,
+                (from[1] + (b * width + d * height) / 2) * shrunk,
+            ],
         );
     }
 

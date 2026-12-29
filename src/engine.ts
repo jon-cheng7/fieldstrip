@@ -26,10 +26,11 @@ import {
 } from './look.ts';
 import { hazeOf } from './haze.ts';
 import { flareOf } from './flare.ts';
+import { glassOf } from './glass.ts';
 import { leakOf } from './leak.ts';
 import { rampOf, type Levels } from './preview.ts';
 import { MOST, pack } from './recolour.ts';
-import { splitOf } from './split.ts';
+import { splitOf, splitReach, SPLITS } from './split.ts';
 import { streakOf } from './streak.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
 import { keptOf } from './subject.ts';
@@ -411,17 +412,22 @@ export function buildEngine(
     function holdRelief(image: HTMLCanvasElement): void {
         flat(5, relief.texture);
         if (relief.image === image) return;
-        const { width, height, data } = reliefOf(image);
+        const { width, height, data, broad } = reliefOf(image);
+        const both = new Float32Array(data.length * 2);
+        for (let i = 0; i < data.length; i++) {
+            both[i * 2] = data[i]!;
+            both[i * 2 + 1] = broad[i]!;
+        }
         gl.texImage2D(
             gl.TEXTURE_2D,
             0,
-            gl.R16F,
+            gl.RG16F,
             width,
             height,
             0,
-            gl.RED,
+            gl.RG,
             gl.FLOAT,
-            data,
+            both,
         );
         relief.image = image;
     }
@@ -496,6 +502,9 @@ export function buildEngine(
             else gl.uniform2f(place(name), ...value);
     };
 
+    /** in steps of 32, so pieces saved side by side shrink the same way through the glass */
+    const evened = (v: number): number => Math.ceil(v / 32 - 1e-6) * 32;
+
     /** draws the colours alone, as far round the view as anything moves. Every other setting must be in place */
     function holdColours(
         subject: Subject,
@@ -513,12 +522,17 @@ export function buildEngine(
         const [midX, midY] = [picture.width / 2, picture.height / 2];
         // whole pixels out from the view, so what doesn't move stays sharp, but no further than the photo goes
         const out = (far: number, room: number): number =>
-            Math.max(0, Math.ceil(Math.min(far, room) / scale) + 4) * scale;
+            evened(Math.max(0, Math.min(far, room) / scale) + 4) * scale;
         let x = view.x - out(reach[0], view.x - midX - all.left);
         let y = view.y - out(reach[1], view.y - midY - all.top);
         if (view.scale < 1) [x, y] = [Math.floor(x), Math.floor(y)];
-        const wide = right + out(reach[0], all.right + midX - right) - x;
-        const high = low + out(reach[1], all.bottom + midY - low) - y;
+        const wide =
+            evened(
+                (right + out(reach[0], all.right + midX - right) - x) / scale,
+            ) * scale;
+        const high =
+            evened((low + out(reach[1], all.bottom + midY - low) - y) / scale) *
+            scale;
         const most = Math.min(
             MOST_HELD,
             gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
@@ -612,7 +626,14 @@ export function buildEngine(
         holdRamp(look);
         const film = look && styleOf(look.style).film;
         if (film) holdFilm(film);
-        if (look?.clarity) holdRelief(subject.stage);
+        const oily = look !== null && !only && look.oilOn && look.oil > 0;
+        if (look?.clarity || oily) holdRelief(subject.stage);
+        gl.uniform3f(
+            place('uOil'),
+            oily ? look.oil / 100 : 0,
+            (look?.oilBands ?? 0) / 100,
+            (look?.oilHue ?? 0) / 100,
+        );
         if (look?.dehaze) holdHaze(subject.stage);
 
         gl.uniform3f(place('uWhite'), ...balanceOf(look ?? START));
@@ -702,6 +723,11 @@ export function buildEngine(
                 0,
                 Math.log2((scale * photos[which].width) / subject.width),
             );
+        const glass = look && !only ? glassOf(look) : null;
+        gl.uniform4f(place('uRibs'), ...(glass?.ribs ?? [1, 0, 1, 0]));
+        gl.uniform1i(place('uSplitKind'), SPLITS[look?.splitKind ?? 'shift']);
+        const bends = (glass?.reach ?? 0) * long;
+        const parted = look ? splitReach(look, long) : [0, 0];
         const settings: Settings = {
             uPicture: [picture.width, picture.height],
             uVignette: look?.vignetteOn && !only ? look.vignette / 100 : 0,
@@ -727,8 +753,8 @@ export function buildEngine(
                 frame,
                 view,
                 [
-                    Math.abs(streak[0]) + Math.abs(split[0]),
-                    Math.abs(streak[1]) + Math.abs(split[1]),
+                    Math.abs(streak[0]) + parted[0]! + bends,
+                    Math.abs(streak[1]) + parted[1]! + bends,
                 ],
                 lodAt,
             );

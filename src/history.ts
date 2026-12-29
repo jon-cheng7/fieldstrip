@@ -64,6 +64,7 @@ const NAMES: Record<keyof Look, string> = {
     feather: 'Subject feather',
     invert: 'Subject invert',
     split: 'Colour split',
+    splitKind: 'Colour split',
     splitWay: 'Split direction',
     vignetteOn: 'Vignette',
     vignette: 'Vignette',
@@ -75,6 +76,14 @@ const NAMES: Record<keyof Look, string> = {
     flare: 'Flare brightness',
     flareSize: 'Flare size',
     flareHue: 'Flare hue',
+    oilOn: 'Oil film',
+    oil: 'Oil strength',
+    oilBands: 'Oil bands',
+    oilHue: 'Oil hue',
+    ribsOn: 'Ribbed',
+    ribs: 'Rib strength',
+    ribsWay: 'Rib angle',
+    ribsWide: 'Rib width',
     leakOn: 'Light leak',
     leak: 'Light leak',
     leakWay: 'Leak side',
@@ -161,6 +170,8 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
         return [NAMES.streak, String(after.look.streak)];
     if (rest.length && within(['leak', 'leakWay']))
         return [NAMES.leak, String(after.look.leak)];
+    if (rest.length && within(['ribsWide', 'ribsWay']))
+        return [NAMES.ribsWide, String(after.look.ribsWide)];
     if (rest.length && within(['split', 'splitWay']))
         return [NAMES.split, String(after.look.split)];
     if (rest.length && within(PAD)) return ['Glow', ''];
