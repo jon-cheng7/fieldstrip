@@ -17,11 +17,12 @@ export interface Save {
 }
 
 export function buildSave(
-    picture: () => Size & { name: string },
+    /** the size is each page's */
+    picture: () => Size & { pages: number; name: string },
     print: (
         long: number,
         onPart: (done: number) => void,
-    ) => Promise<HTMLCanvasElement>,
+    ) => Promise<HTMLCanvasElement[]>,
 ): Save {
     let long = Infinity;
     let kind: Kind = 'jpeg';
@@ -57,9 +58,9 @@ export function buildSave(
         sizes.press(long);
         kinds.press(kind);
         if (busy) return;
-        const { width, height } = picture();
+        const { width, height, pages } = picture();
         const scale = Math.min(1, long / Math.max(width, height));
-        says.textContent = `${Math.round(width * scale)} × ${Math.round(height * scale)} px`;
+        says.textContent = `${pages > 1 ? `${pages} files, ` : ''}${Math.round(width * scale)} × ${Math.round(height * scale)} px`;
     }
 
     async function save(): Promise<void> {
@@ -69,21 +70,31 @@ export function buildSave(
         const { name } = picture();
         const file = kind;
         try {
-            const paper = await print(long, (done) => {
+            const papers = await print(long, (done) => {
                 says.textContent = `Developing, ${Math.round(done * 100)}%`;
             });
-            const blob = await new Promise<Blob | null>((done) =>
-                paper.toBlob(done, `image/${file}`, JPEG_QUALITY),
-            );
-            // gives the memory back at once
-            paper.width = paper.height = 0;
-            if (!blob) throw new Error('no file');
-            const link = el('a');
-            link.href = URL.createObjectURL(blob);
-            link.download = `${name.replace(/\.[^.]+$/, '')}-fieldstrip.${file === 'jpeg' ? 'jpg' : 'png'}`;
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-            says.textContent = `Saved, ${(blob.size / 1e6).toFixed(1)} MB`;
+            const blobs: Blob[] = [];
+            for (const paper of papers) {
+                const blob = await new Promise<Blob | null>((done) =>
+                    paper.toBlob(done, `image/${file}`, JPEG_QUALITY),
+                );
+                // gives the memory back at once
+                paper.width = paper.height = 0;
+                if (!blob) throw new Error('no file');
+                blobs.push(blob);
+            }
+            for (const [i, blob] of blobs.entries()) {
+                // browsers can drop a second file sent at the same moment
+                if (i) await new Promise((next) => setTimeout(next, 300));
+                const link = el('a');
+                link.href = URL.createObjectURL(blob);
+                const page = blobs.length > 1 ? `-${i + 1}` : '';
+                link.download = `${name.replace(/\.[^.]+$/, '')}-fieldstrip${page}.${file === 'jpeg' ? 'jpg' : 'png'}`;
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+            }
+            const bytes = blobs.reduce((sum, blob) => sum + blob.size, 0);
+            says.textContent = `Saved, ${(bytes / 1e6).toFixed(1)} MB`;
         } catch {
             says.textContent =
                 long === Infinity

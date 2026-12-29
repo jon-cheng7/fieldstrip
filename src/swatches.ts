@@ -1,6 +1,6 @@
 // The colours picked off the photo, and the sliders that change each one
 
-import { button, el } from './dom.ts';
+import { button, clearKey, el } from './dom.ts';
 import type { Look, Swatch } from './look.ts';
 import { freshSwatch, MOST, recolouring } from './recolour.ts';
 import { buildSlider } from './slider.ts';
@@ -52,18 +52,10 @@ export function buildSwatches(
     // a drag that ends where it began changes nothing, so it's let go here
     for (const end of ['pointerup', 'pointercancel', 'focusout'])
         range.addEventListener(end, () => only(null));
-    const remove = button(
-        'Remove colour',
-        () => change({ swatches: swatches.filter((_, i) => i !== held) }, true),
-        'fs-btn fs-wide',
+    const remove = clearKey('Remove colour', () =>
+        change({ swatches: swatches.filter((_, i) => i !== held) }, true),
     );
-    const tray = el(
-        'div',
-        '',
-        chips,
-        ...sliders.map((slider) => slider.node),
-        remove,
-    );
+    const tray = el('div', '', chips, ...sliders.map((slider) => slider.node));
 
     /** each chip is the colour before, then after */
     function paintChips(): void {
@@ -77,6 +69,7 @@ export function buildSwatches(
 
     function show(): void {
         tray.hidden = !swatches.length;
+        remove.hidden = !swatches.length;
         dropper.disabled = swatches.length >= MOST;
         while (chips.children.length > swatches.length)
             chips.lastElementChild!.remove();
@@ -100,7 +93,18 @@ export function buildSwatches(
     show();
 
     return {
-        node: el('div', '', dropper, tray),
+        node: el(
+            'div',
+            '',
+            el(
+                'div',
+                'fs-title-row',
+                el('h3', 'fs-sub', 'Selective colour'),
+                dropper,
+                remove,
+            ),
+            tray,
+        ),
         sync: (look) => {
             // a new one is what you want to change next
             held =

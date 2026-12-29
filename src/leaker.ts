@@ -41,7 +41,7 @@ export function buildLeaker(change: Change): {
         set({ leakHue: value }, done),
     );
     const another = button(
-        'Another shape',
+        'New shape',
         () => set({ leakShape: (look.leakShape + 1) % SHAPES }, true),
         'fs-btn fs-wide',
     );

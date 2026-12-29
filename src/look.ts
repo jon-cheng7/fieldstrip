@@ -72,11 +72,14 @@ export interface Look {
     /** the colour split: how far apart, and which way red goes in degrees */
     split: number;
     splitWay: number;
+    /** off, it keeps its settings for next time */
+    vignetteOn: boolean;
     /** below 0 the picture's edges go darker, above 0 paler */
     vignette: number;
     /** how far in it comes */
     vignetteSize: number;
     vignetteSoft: number;
+    leakOn: boolean;
     /** the light leak: how far in it comes, and from which side in degrees */
     leak: number;
     leakWay: number;
@@ -85,6 +88,7 @@ export interface Look {
     leakHue: number;
     /** which of its shapes it has */
     leakShape: number;
+    grainOn: boolean;
     grain: GrainKind;
     amount: number;
     size: number;
@@ -93,6 +97,7 @@ export interface Look {
     colour: number;
     /** smaller film is enlarged more, so its grain is bigger */
     format: Format;
+    halationOn: boolean;
     /** how strong the glow round bright lights is */
     halation: number;
     /** each light glows in its own colour, not in `hue` */
@@ -145,24 +150,49 @@ export const START: Look = {
     invert: false,
     split: 0,
     splitWay: 0,
-    vignette: 0,
+    vignetteOn: false,
+    vignette: -40,
     vignetteSize: 50,
     vignetteSoft: 60,
-    leak: 0,
+    leakOn: false,
+    leak: 50,
     leakWay: 0,
     leakLight: 50,
     leakHue: 0,
     leakShape: 0,
+    grainOn: false,
     grain: 'film',
-    amount: 0,
+    amount: 50,
     size: 50,
     roughness: 40,
     colour: 30,
     format: '35mm',
-    halation: 0,
+    halationOn: false,
+    halation: 60,
     own: false,
     hue: 24,
     spread: 50,
     threshold: 50,
     mist: 0,
 };
+
+/** a look kept from before, with a fresh start for any setting added since */
+export function mended(kept: Partial<Look>): Look {
+    const known = Object.entries(kept).filter(([key]) => key in START);
+    const look = { ...START, ...(Object.fromEntries(known) as Partial<Look>) };
+    // these were once on whenever they weren't 0
+    for (const [dial, on] of [
+        ['vignette', 'vignetteOn'],
+        ['leak', 'leakOn'],
+        ['amount', 'grainOn'],
+    ] as const) {
+        if (on in kept) continue;
+        look[on] = !!kept[dial];
+        look[dial] ||= START[dial];
+    }
+    if (!('halationOn' in kept)) {
+        look.halationOn = !!(kept.halation || kept.mist);
+        if (!look.halationOn) look.halation = START.halation;
+    }
+    return look;
+}

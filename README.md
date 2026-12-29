@@ -2,6 +2,8 @@
 
 A photo editor in the browser, built around strong styles, quick edits and grain. Photos never leave the device.
 
+The photo you're on, its edits and its history are kept in the browser, so a refresh or a closed tab brings them back. Only one is kept: opening another photo replaces it.
+
 ## The grain
 
 Film grain isn't laid over the picture; the picture is made of it. When the page opens, it scatters thousands of lumpy crystals until a patch of film is full. Brighter tones develop more of those same crystals, so the grain is strongest in the middle tones and leaves pure black and white clean. The graphics card then develops the photo through that patch, once for brightness and once for each colour.
@@ -29,16 +31,20 @@ While the camera's body is in hand, the photo stays fitted for cropping.
 
 - **Turn:** drag from anywhere outside the photo, round it. Let go and it snaps to the nearest quarter turn
 - **Flip:** drag from one side of the photo across to the other, or from top to bottom. Past half way it goes over; short of that it falls back
-- **Crop:** pick up the camera's body, then drag the edges and corners, or slide the crop about. Press a shape twice to stand it on its side
-- **Level:** slide the bubble, or press "Draw along the horizon" and draw along anything that should be flat or upright
+- **Crop:** pick up the camera's body, then drag the edges and corners, or slide the crop about. Press a shape twice to stand it on its side. **Free** goes back to the crop you had before you picked a shape
+- **Instagram:** Crop and Border both have its shapes: 1:1, 4:5, 3:4 and 1.91:1 for posts, and 9:16 for stories and reels
+- **Two pages:** tick it under Crop to run one photo across two slides of a carousel. The shape is each page's, a dashed line marks the join, and Export saves two files, numbered in order. A border goes round the pair, with none at the join
+- **Level:** slide the bubble, or press the sun beside its name and draw along anything that should be flat or upright
+- **Perspective:** press **Tilt**, then drag anywhere on the photo, as if tipping a card. Up or down straightens a leaning building, and left or right a sign shot from the side. The photo is enlarged just enough to leave no blank edges
+- **Border:** tick it to put one round the picture, in white or black. **Even** is the same on every side; a shape, such as 4:5, adds whatever it takes to fit the picture in without cropping. Press a shape twice to stand it on its side. **Size** is the least there is on any side, so 0 with a shape only fills it out
 
 Turning and flipping by drag need the Pan tool, with the whole photo showing. The crop always stays inside the photo, so tilting never leaves blank corners. Grain is sized by the cropped picture.
 
 ## History and export
 
-Every finished change goes on the pile on the History button, with undone ones left hollow. Open it to jump to any of them. Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Opening another photo starts a new pile.
+Every finished change goes on the pile on the History button, with undone ones left hollow. Open it to jump to any of them. Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Opening another photo starts it fresh, with no edits and a new pile. To carry your settings over, save them as a look first.
 
-Export saves a JPEG or PNG, at full size or 2048 pixels long for sharing.
+Export saves a JPEG or PNG, at full size or 2048 pixels long for sharing. With two pages, that's the size of each.
 
 ## The camera
 
@@ -46,7 +52,7 @@ The controls live in a 3D camera that floats over the foot of the photo. Rest th
 
 Move off it, or turn to something else, and it folds up again but leaves the menu out. Pull the grip on the menu's edge, click it, or press Escape to put the menu away too.
 
-Halation has a glow pad: a lamp in the dark. Drag round it for the glow's colour, and in or out for its size.
+Grain and Halation, in the Film menu, are grey until you tick them. Halation has a glow pad: a lamp in the dark. Drag round it for the glow's colour, and in or out for its size.
 
 - The glow starts as film's own: orange in colour, grey in black and white
 - **Match light source** gives every light a glow in its own colour instead. The pad goes grey, and only sets the size
@@ -58,21 +64,25 @@ Smaller film formats glow wider.
 
 The parts are also icons along the top of the menu, for swapping between menus without opening the camera. Press a slider's number, or double-click the slider, to put it back.
 
-- **Filter:** your photo in every style, and the style's shift and strength
+- **Filter:** your photo in every style, and the style's shift and strength. **Save look** keeps all your settings as a card of your own, but not the framing or the subject. Double-click its name to change it
 - **Lens:** every tweak to the photo: exposure, contrast, midtones, highlights, shadows, clarity, dehaze, temp and saturation. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are below
-- **Shutter:** effects: vignette, long exposure, colour split and light leaks, as below
+- **Shutter:** effects: long exposure, colour split, light leaks and vignette, as below. They always come after the style and everything in Lens
 - **Film:** grain, and halation: the glow film gives bright lights
-- **Body:** crop, level, turn and flip, the photo's details, the finish (Khaki or Silver), and starting over
+- **Body:** crop, level, perspective, turn and flip, border, the photo's details, the finish, and starting over
 
-**Vignette**, in the Shutter menu, darkens the picture's edges with **Amount** below 0, and pales them above it. **Size** is how far in it comes. It follows the crop.
+**Finish**, in the Body menu, changes the page's colours and the camera itself: Khaki and Silver are a reflex, Black a rangefinder, Walnut a wooden bellows camera, Instant one that prints its own pictures, with stripes in the colours of your style, and Toy is all plastic. They all come apart into the same five parts.
 
 **Long exposure**, in the Shutter menu, streaks the photo as if the camera moved while the shutter was open. Drag on the pad for the direction and how far; lights leave bright trails, as they do on film. Grain stays crisp, as it's on the film.
 
-**Colour split** pulls the photo's red, green and blue apart, as if each was shot a moment after the last. Drag the red or blue light on the pad away from green. It happens before the style, so it's brightest in Original and the colour films; styles that swap the photo's colours for their own show it as shifted tones.
+**Colour split** pulls the photo's red, green and blue apart, as if each was shot a moment after the last. Drag the red or blue light on the pad away from green. It splits the finished colours, so the fringes stay bright in every style.
 
-**Subject** keeps something out of both. Press "Draw around your subject" and drag an ellipse over it, corner to corner. On the photo, drag the dot to move it, the solid line to resize it, or the dashed line to feather it; **Feather** does the same from the menu. **Invert** streaks and splits only what's inside it.
+**Subject** keeps something out of both. Press the pencil beside its name and drag an ellipse over it, corner to corner. The pencil then becomes a ×, to clear it and draw again. On the photo, drag the dot to move it, the solid line to resize it, or the dashed line to feather it; **Feather** does the same from the menu. **Invert** streaks and splits only what's inside it.
 
-**Light leak**, below them, fogs the film as if the camera's back had been opened. Drag the knob in from any side of the pad to let light in there. It has its own brightness and hue, and **Another shape** gives you a different leak. The side is the picture's, so cropping or turning the photo leaves the leak at the edge. The style thumbnails don't show it, or the vignette.
+Light leak and Vignette fold away until you tick them. Unticked, each keeps its settings for next time.
+
+**Light leak**, below them, fogs the film as if the camera's back had been opened. Drag the knob in from any side of the pad to let light in there. It has its own brightness and hue, and **New shape** gives you a different leak. The side is the picture's, so cropping or turning the photo leaves the leak at the edge. The style thumbnails don't show it, or the vignette.
+
+**Vignette**, last, darkens the picture's edges with **Amount** below 0, and pales them above it. **Size** is how far in it comes. It follows the crop.
 
 **Colour grading**, in the Lens menu, tints the shadows, midtones and highlights apart. Each has a dot on the colour wheel: drag it towards a colour, further out for a stronger tint, or double-click to put it back. A tint doesn't change how bright anything looks, and pure black and white stay clean.
 
@@ -85,7 +95,7 @@ Four ready-made grades move the dots for you: Naturalistic, Teal and orange, Pas
 
 It comes after the style and any selective colour, so it works with both.
 
-**Selective colour**, in the Lens menu, changes one colour and leaves the rest. Drag the ring onto a colour in the photo: everything it won't touch goes grey, so you can see what you'd get. Let go to keep it as a swatch, with its own hue, saturation, lightness and range. There's room for six. They work on the colours you see, after the style, so a colour picked in one style may not be there in another.
+**Selective colour**, in the Lens menu, changes one colour and leaves the rest. Drag the dropper across from its name onto a colour in the photo: everything it won't touch goes grey, so you can see what you'd get. Let go to keep it as a swatch, with its own hue, saturation, lightness and range. There's room for eight. They work on the colours you see, after the style, so a colour picked in one style may not be there in another.
 
 **Auto**, beside the tone chart, moves the sliders to suit your photo and its style, then leaves them to you: exposure, midtones, highlights, shadows, contrast, saturation and shift. One undo puts them all back. It goes by what's inside the crop.
 
@@ -117,14 +127,16 @@ pnpm dev
 - `src/stage.ts`: the photo, and everything done by dragging it
 - `src/tools.ts`: the tool bar, and the options beside each tool
 - `src/frame.ts`: the sums behind turning, flipping, tilting and cropping
+- `src/border.ts`: the border's size and colours
 - `src/history.ts`: every change, in order, and its name
 - `src/save.ts`: the export panel
 - `src/drop.ts`: a panel that drops from the top bar
 - `src/keys.ts`: a row of keys to choose from
-- `src/strip.ts`: the photo in every style
+- `src/strip.ts`: the photo in every style and saved look
+- `src/saved.ts`: keeps your saved looks
 - `src/camera.ts`: the camera at the foot of the photo: opening, folding away, turning and picking up its parts
-- `src/model.ts`: the camera's shape, and where each part slides to
-- `src/finish.ts`: the colours of each finish, for the camera and the page
+- `src/model.ts`: the cameras' shapes, and where each part slides to
+- `src/finish.ts`: each finish: its camera, and the colours of that and the page
 - `src/raster.ts`: draws the camera in dithered pixels
 - `src/panel.ts`: the tone chart and the menu for each camera part
 - `src/grip.ts`: the grip that pulls the menu shut
@@ -153,5 +165,7 @@ pnpm dev
 - `src/halation.ts`: gathers the bright light in a photo, for the glow
 - `src/grain.ts`: grows the film grain, in `src/grain.worker.ts` so the page stays smooth
 - `src/preview.ts`: the same colours without the grain, for the thumbnails and the tone chart
+- `src/bend.ts`: perspective, by tipping the photo
+- `src/work.ts`: keeps the photo and its history between visits
 - `src/photo.ts`: opens a photo and makes its smaller copies; also draws the test card
 - `src/icons.ts`: pixel icons, one character per pixel

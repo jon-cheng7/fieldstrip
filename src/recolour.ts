@@ -4,7 +4,7 @@
 import type { Swatch } from './look.ts';
 
 /** as many as develop.glsl has room for */
-export const MOST = 6;
+export const MOST = 8;
 
 /** a swatch before it changes anything */
 export const freshSwatch = (at: Swatch['at']): Swatch => ({

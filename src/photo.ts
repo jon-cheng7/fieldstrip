@@ -9,6 +9,8 @@ const THUMB = 240;
 
 export interface Photo {
     name: string;
+    /** null for the test card */
+    file: File | null;
     /** the original's size in pixels */
     width: number;
     height: number;
@@ -38,11 +40,16 @@ function shrink(
 const pixelsOf = (canvas: HTMLCanvasElement): ImageData =>
     pen(canvas).getImageData(0, 0, canvas.width, canvas.height);
 
-function photoOf(from: ImageBitmap | HTMLCanvasElement, name: string): Photo {
+function photoOf(
+    from: ImageBitmap | HTMLCanvasElement,
+    name: string,
+    file: File | null,
+): Photo {
     const stage = shrink(from, STAGE);
     const sample = pixelsOf(shrink(stage, SAMPLE));
     return {
         name,
+        file,
         width: from.width,
         height: from.height,
         full: from,
@@ -55,7 +62,7 @@ function photoOf(from: ImageBitmap | HTMLCanvasElement, name: string): Photo {
 
 /** throws when the browser can't read the file */
 export async function openPhoto(file: File): Promise<Photo> {
-    return photoOf(await createImageBitmap(file), file.name);
+    return photoOf(await createImageBitmap(file), file.name, file);
 }
 
 /** a made-up evening on the water, so there is something to play with at once */
@@ -142,5 +149,5 @@ export function testCard(): Photo {
     ctx.lineTo(790, 800);
     ctx.stroke();
 
-    return photoOf(canvas, 'Test card');
+    return photoOf(canvas, 'Test card', null);
 }

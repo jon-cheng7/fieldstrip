@@ -1,5 +1,6 @@
 #version 300 es
-// Develops one pixel: light, then the style's colours, then the glow round bright lights, then grain.
+// Develops one pixel: light, then the style's colours, then the shutter's effects, the glow round bright lights, and grain.
+// A photo that streaks or splits is drawn twice: up to its colours, then again with those moved about
 // The light and colour steps match paint() in preview.ts, which does the thumbnails
 
 precision highp float;
@@ -13,13 +14,27 @@ uniform highp sampler2D uLight;
 uniform highp sampler3D uFilm;
 uniform highp sampler2D uRelief;
 uniform highp sampler2D uVeil;
+uniform highp sampler2D uHeld;
+
+// 0 does everything at once, 1 stops at the colours, and 2 carries on from them.
+// what 1 drew is in uHeld: its corner in the picture, its size, and picture pixels to each of its own
+uniform int uPass;
+uniform vec2 uHeldFrom;
+uniform vec2 uHeldSpan;
+uniform float uHeldScale;
 
 // the photo's size, and where each pixel of the framed picture lies in it
 uniform vec2 uSize;
 uniform vec2 uFrom;
 uniform mat2 uTurn;
+// the perspective, from shares of the straightened photo to the photo as it was; an area of 0 is none
+uniform mat3 uStraight;
+uniform float uStraightArea;
 // what shows past the photo's edges
 uniform vec3 uBack;
+// the border's outer corners, in picture pixels, and its colour
+uniform vec4 uMat;
+uniform vec3 uMatInk;
 // the corner of the picture we start from, and picture pixels to each of ours
 
 uniform vec2 uCorner;
@@ -166,6 +181,20 @@ vec3 bright(vec3 c) {
     return uGlowOwn > 0.5 ? light * real / max(max(real.r, max(real.g, real.b)), 0.0001) : vec3(light);
 }
 
+// where a place in the straightened photo is in the textures
+vec2 source(vec2 lies) {
+    if (uStraightArea == 0.0) return lies / uSize;
+    vec3 at = uStraight * vec3(lies / uSize, 1.0);
+    return at.xy / at.z;
+}
+
+// how much smaller to look for it there, as perspective shrinks some places more than others
+float lodAt(vec2 lies) {
+    if (uStraightArea == 0.0) return uPhotoLod;
+    float deep = (uStraight * vec3(lies / uSize, 1.0)).z;
+    return max(0.0, uPhotoLod + 0.5 * log2(uStraightArea / (deep * deep * deep)));
+}
+
 // one size of a small texture, smoothed so its pixels never show
 vec3 smoothly(highp sampler2D from, vec2 at, float size) {
     vec2 wide = vec2(textureSize(from, int(size)));
@@ -196,15 +225,22 @@ float counts(vec2 lies, float t) {
     return (1.0 - smoothstep(0.6, 1.1, abs(t))) * max(0.001, moves(lies));
 }
 
+// a place in the photo: as it was taken, or with its colours done and its tone last
+vec4 taken(vec2 lies, float lod, bool done) {
+    if (!done) return vec4(textureLod(uPhoto, source(lies), lod).rgb, 0.0);
+    return textureLod(uHeld, (transpose(uTurn) * (lies - uFrom) - uHeldFrom) / uHeldSpan, lod);
+}
+
 // the photo with the shutter held open; matches streaked() in streak.ts
-vec3 expose(vec2 lies, vec2 along, float jitter) {
+vec4 expose(vec2 lies, vec2 along, float jitter, bool done) {
     float far = length(along) * 2.0;
-    vec3 plain = textureLod(uPhoto, lies / uSize, uPhotoLod).rgb;
+    float least = done ? 0.0 : lodAt(lies);
+    vec4 plain = taken(lies, least, done);
     if (far < uScale) return plain;
     int steps = int(clamp(far / uScale / 1.5, 2.0, 96.0));
-    float texels = far / float(steps) * float(textureSize(uPhoto, 0).x) / uSize.x;
-    float lod = max(uPhotoLod, log2(texels) - 1.0);
-    vec3 sum = vec3(0.0);
+    float texels = far / float(steps) * (done ? 1.0 / uHeldScale : float(textureSize(uPhoto, 0).x) / uSize.x);
+    float lod = max(least, log2(texels) - 1.0);
+    vec4 sum = vec4(0.0);
     float all = 0.0;
     for (int i = 0; i < steps; i++) {
         float t = (float(i) + jitter) / float(steps) * 2.0 - 1.0;
@@ -212,13 +248,13 @@ vec3 expose(vec2 lies, vec2 along, float jitter) {
         float much = counts(spot, t);
         if (much == 0.0) continue;
         // lights were brighter than the photo could hold, so they leave trails
-        vec3 real = pow(textureLod(uPhoto, spot / uSize, lod).rgb, vec3(2.2));
+        vec4 real = pow(taken(spot, lod, done), vec4(2.2));
         sum += real / (1.0 - 0.8 * real) * much;
         all += much;
     }
     if (all == 0.0) return plain;
     sum /= all;
-    return pow(sum / (1.0 + 0.8 * sum), vec3(1.0 / 2.2));
+    return pow(sum / (1.0 + 0.8 * sum), vec4(1.0 / 2.2));
 }
 
 // where a colour that moved came from, past the edges as if mirrored; matches splitUp() in split.ts
@@ -227,21 +263,6 @@ vec2 apart(vec2 lies, vec2 far) {
     // nor does it take any of the sharp subject's colour
     vec2 spot = lies + far * moves(lies + far);
     return uSize - abs(uSize - abs(spot));
-}
-
-// a small texture, streaked as the photo is
-vec2 smear(highp sampler2D from, vec2 lies, vec2 along, float jitter) {
-    if (length(along) * 2.0 < uScale) return smoothly(from, lies / uSize, 0.0).rg;
-    vec2 sum = vec2(0.0);
-    float all = 0.0001;
-    for (int i = 0; i < 24; i++) {
-        float t = (float(i) + jitter) / 12.0 - 1.0;
-        vec2 spot = lies + along * t;
-        float much = counts(spot, t);
-        sum += textureLod(from, spot / uSize, 0.0).rg * much;
-        all += much;
-    }
-    return sum / all;
 }
 
 vec3 lightAt(vec2 at, float size) {
@@ -338,14 +359,14 @@ vec3 recolour(vec3 c) {
 
 // the light round a place, streaked too
 vec3 glowAt(vec2 lies, vec2 along, float size) {
-    if (length(along) * 2.0 < uScale) return softLight(lies / uSize, size);
+    if (length(along) * 2.0 < uScale) return softLight(source(lies), size);
     vec3 sum = vec3(0.0);
     float all = 0.0001;
     for (int i = 0; i < 12; i++) {
         float t = (float(i) + 0.5) / 6.0 - 1.0;
         vec2 spot = lies + along * t;
         float much = counts(spot, t);
-        sum += softLight(spot / uSize, size) * much;
+        sum += softLight(source(spot), size) * much;
         all += much;
     }
     return sum / all;
@@ -377,34 +398,30 @@ float bayer(ivec2 p) {
     return (float(v) + 0.5) / 64.0;
 }
 
-void main() {
-    vec2 at = uCorner + vec2(gl_FragCoord.x, uHigh + uUp * gl_FragCoord.y) * uScale;
-    vec2 lies = uFrom + uTurn * at;
-    if (any(lessThan(lies, vec2(-0.75))) || any(greaterThan(lies, uSize + 0.75))) {
-        colour = vec4(uBack, 1.0);
-        return;
-    }
-    vec2 speck = at * uTexels;
-
-    // the crystals are what the picture is made of, so edges break along them
-    vec2 from = at;
-    if (uKind == 1)
-        from += vec2(stray(0.5, speck, 11u), stray(0.5, speck, 12u)) * uCrystal * 2.5 * uAmount;
-    vec2 along = uTurn * uStreak * moves(lies);
-    // each pixel starts its streak a little apart, or the steps would show
-    float jitter = float(scramble(ivec2(floor(at / uScale)), 7u) & 1023u) / 1024.0;
-    vec2 spot = uFrom + uTurn * from;
-    vec3 c = expose(spot, along, jitter);
+// streaked, then split
+vec4 moved(vec2 spot, vec2 along, float jitter, bool done) {
+    vec4 c = expose(spot, along, jitter, done);
     if (uSplit != vec2(0.0)) {
         vec2 far = uTurn * uSplit;
-        c.r = expose(apart(spot, -far), along, jitter).r;
-        c.b = expose(apart(spot, far), along, jitter).b;
+        c.r = expose(apart(spot, -far), along, jitter, done).r;
+        c.b = expose(apart(spot, far), along, jitter, done).b;
     }
-    bool glows = uGlow + uMist > 0.0;
-    vec3 own = glows ? bright(c) : vec3(0.0);
+    return c;
+}
 
+float dustAt(float tone, vec2 speck) {
+    return uKind == 2 ? stray(tone, speck, 0u) * uAmount : 0.0;
+}
+
+vec3 inkAt(float tone) {
+    float place = clamp(tone + uShift, 0.0, 1.0);
+    return textureLod(uRamp, vec2((place * 255.0 + 0.5) / 256.0, 0.5), 0.0).rgb;
+}
+
+// a place in the photo with its light and colours done, and its tone last.
+vec4 tuned(vec3 c, vec2 lies, vec2 speck) {
     if (uDehaze != 0.0) {
-        vec2 veil = smear(uVeil, lies, along, jitter);
+        vec2 veil = smoothly(uVeil, source(lies), 0.0).rg;
         float thick = clamp(luma(c) * veil.x + veil.y, 0.0, 1.0);
         float times = uDehaze > 0.0 ? 1.0 / (1.0 - uDehaze * 0.85 * thick) : 1.0 + uDehaze * (0.25 + 0.5 * thick);
         c = clamp(uAir + (c - uAir) * times, 0.0, 1.0);
@@ -415,7 +432,7 @@ void main() {
     float nudge = uLift * (1.0 - was) * (1.0 - was) * was * 4.0 + uPull * was * was;
     // spares whatever is near black or white
     if (uDepth != 0.0)
-        nudge += smear(uRelief, lies, along, jitter).r * uDepth * min(1.0, 6.0 * was * (1.0 - was));
+        nudge += smoothly(uRelief, source(lies), 0.0).r * uDepth * min(1.0, 6.0 * was * (1.0 - was));
     c = (c + nudge - 0.5) * uContrast + 0.5;
     float grey = luma(c);
     c = clamp(grey + (c - grey) * uSaturation, 0.0, 1.0);
@@ -426,21 +443,64 @@ void main() {
     c = clamp(all * times + (c - all) * min(times, pow(times, 0.25)), 0.0, 1.0);
 
     float tone = clamp((luma(c) - uLevels.x) / (uLevels.y - uLevels.x), 0.0, 1.0);
-    float dust = uKind == 2 ? stray(tone, speck, 0u) * uAmount : 0.0;
-    tone += dust;
-    float place = clamp(tone + uShift, 0.0, 1.0);
-    vec3 ink = textureLod(uRamp, vec2((place * 255.0 + 0.5) / 256.0, 0.5), 0.0).rgb;
+    // dust that moved would be a smear, so it waits
+    float dust = uPass == 1 ? 0.0 : dustAt(tone, speck);
     float red = clamp((c.r - max(c.g, c.b)) * 3.0, 0.0, 1.0) * uKeepReds;
     if (uIsFilm > 0.5) {
         float side = float(textureSize(uFilm, 0).x);
         vec3 lit = clamp(c + uShift + dust, 0.0, 1.0);
         c = mix(c, textureLod(uFilm, (lit * (side - 1.0) + 0.5) / side, 0.0).rgb, uStrength);
     } else {
-        c = mix(c, ink, (1.0 - max(uKeep, red)) * uStrength);
+        c = mix(c, inkAt(tone + dust), (1.0 - max(uKeep, red)) * uStrength);
     }
 
     if (uSwatches > 0) c = recolour(clamp(c, 0.0, 1.0));
     if (uGraded == 1) c = grade(clamp(c, 0.0, 1.0));
+    return vec4(clamp(c, 0.0, 1.0), tone);
+}
+
+void main() {
+    vec2 at = uCorner + vec2(gl_FragCoord.x, uHigh + uUp * gl_FragCoord.y) * uScale;
+    vec2 lies = uFrom + uTurn * at;
+    vec2 speck = at * uTexels;
+    if (uPass == 1) {
+        lies = clamp(lies, vec2(0.0), uSize);
+        colour = tuned(taken(lies, lodAt(lies), false).rgb, lies, speck);
+        return;
+    }
+    bool within = all(greaterThan(at, vec2(0.0))) && all(lessThan(at, uPicture));
+    if (!within && all(greaterThan(at, uMat.xy)) && all(lessThan(at, uMat.zw))) {
+        colour = vec4(uMatInk, 1.0);
+        return;
+    }
+    if (any(lessThan(lies, vec2(-0.75))) || any(greaterThan(lies, uSize + 0.75))) {
+        colour = vec4(uBack, 1.0);
+        return;
+    }
+
+    // the crystals are what the picture is made of, so edges break along them
+    vec2 from = at;
+    if (uKind == 1)
+        from += vec2(stray(0.5, speck, 11u), stray(0.5, speck, 12u)) * uCrystal * 2.5 * uAmount;
+    vec2 spot = uFrom + uTurn * from;
+    vec2 along = uTurn * uStreak * moves(lies);
+    // each pixel starts its streak a little apart, or the steps would show
+    float jitter = float(scramble(ivec2(floor(at / uScale)), 7u) & 1023u) / 1024.0;
+    bool glows = uGlow + uMist > 0.0;
+    vec3 raw = uPass == 0 || glows ? moved(spot, along, jitter, false).rgb : vec3(0.0);
+    vec3 own = glows ? bright(raw) : vec3(0.0);
+
+    vec3 c;
+    if (uPass == 0) c = tuned(raw, lies, speck).rgb;
+    else {
+        vec4 held = moved(spot, along, jitter, true);
+        c = held.rgb;
+        float dust = dustAt(held.a, speck);
+        c += uIsFilm > 0.5
+            ? vec3(dust * uStrength)
+            : (inkAt(held.a + dust) - inkAt(held.a)) * (1.0 - uKeep) * uStrength;
+        c = clamp(c, 0.0, 1.0);
+    }
 
     if (uVignette != 0.0) {
         float away = length((at / uPicture - 0.5) * 2.0) / sqrt(2.0);

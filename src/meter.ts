@@ -19,7 +19,7 @@ const CLICK = 5;
 const ABOVE = 60;
 
 export function buildRing(
-    text: string,
+    face: string | SVGElement,
     title: string,
     className: string,
     hears: RingHears,
@@ -37,7 +37,11 @@ export function buildRing(
         },
         `fs-btn fs-auto ${className}`,
     );
-    node.append(el('i'), text);
+    if (typeof face === 'string') node.append(el('i'), face);
+    else {
+        node.append(face);
+        node.setAttribute('aria-label', title);
+    }
     node.title = title;
 
     function end(kept: boolean): void {

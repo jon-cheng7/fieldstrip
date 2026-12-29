@@ -1,17 +1,47 @@
 // Framing: how the photo is turned, flipped, tilted and cropped. Angles go clockwise
 
-export type Shape = 'free' | '1:1' | '4:5' | '3:2' | '16:9';
+import { FLAT, type Tip } from './bend.ts';
+import { BARE, type Border } from './border.ts';
+
+/** width to height. Instagram's are 1:1, 4:5, 3:4 and 1.91:1 for posts, and 9:16 for stories and reels */
+export const RATIOS = [
+    '1:1',
+    '4:5',
+    '3:4',
+    '9:16',
+    '3:2',
+    '16:9',
+    '1.91:1',
+] as const;
+export type Ratio = (typeof RATIOS)[number];
+export type Shape = 'free' | Ratio;
+
+/** the crop's middle, measured from the photo's, and its size, as shares of the turned photo */
+export interface Crop {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
 
 export interface Frame {
+    /** the perspective, put right before anything else, so the rest sees a straightened photo */
+    tip: Tip;
     /** quarter turns, 0-3 */
     turns: number;
     /** flipped left to right, before it is turned */
     mirror: boolean;
     /** degrees */
     tilt: number;
+    /** of each page */
     shape: Shape;
-    /** the crop's middle, measured from the photo's, and its size, as shares of the turned photo */
-    crop: { x: number; y: number; w: number; h: number };
+    /** side by side, saved apart: a carousel you swipe across */
+    pages: 1 | 2;
+    crop: Crop;
+    /** the free crop from before a shape was picked, for going back to */
+    loose: Crop;
+    /** goes round the crop */
+    border: Border;
 }
 
 export interface Size {
@@ -35,11 +65,15 @@ export interface Framed extends Size {
 }
 
 export const WHOLE: Frame = {
+    tip: FLAT,
     turns: 0,
     mirror: false,
     tilt: 0,
     shape: 'free',
+    pages: 1,
     crop: { x: 0, y: 0, w: 1, h: 1 },
+    loose: { x: 0, y: 0, w: 1, h: 1 },
+    border: BARE,
 };
 
 export const MOST_TILT = 20;
@@ -87,7 +121,9 @@ function unturned(frame: Frame, x: number, y: number): [number, number] {
 
 export function framed(size: Size, frame: Frame): Framed {
     const crop = cropOf(size, frame);
-    const width = Math.max(1, Math.round(crop.width));
+    // whole pixels on every page, so they join exactly
+    const width =
+        Math.max(1, Math.round(crop.width / frame.pages)) * frame.pages;
     const height = Math.max(1, Math.round(crop.height));
     const back = (x: number, y: number): [number, number] =>
         unturned(frame, ...spin(x, y, -frame.tilt));
@@ -137,45 +173,73 @@ export function photoBox(size: Size, frame: Frame): Box {
     };
 }
 
-/** turned clockwise by quarters, crop and all */
-export function turned(frame: Frame, quarters: number): Frame {
-    let { x, y, w, h } = frame.crop;
-    for (let i = 0; i < wrap4(quarters); i++) [x, y, w, h] = [-y, x, h, w];
-    return {
+/** a page's width to its height, for a frame with a shape */
+function leaning(size: Size, frame: Frame, shape: Ratio): number {
+    const [a, b] = shape.split(':').map(Number) as [number, number];
+    const now = cropOf(size, frame);
+    const same = a > b === now.width / frame.pages > now.height;
+    return same ? a / b : b / a;
+}
+
+/** the largest crop whose pages have this width to height */
+function largest(size: Size, frame: Frame, ratio: number): Frame {
+    const { width: W, height: H } = turnedSize(size, frame);
+    const all = ratio * frame.pages;
+    const width = Math.min(W, H * all);
+    return { ...frame, crop: { x: 0, y: 0, w: width / W, h: width / all / H } };
+}
+
+/** turned clockwise by quarters, crop and all; two pages stay side by side */
+export function turned(size: Size, frame: Frame, quarters: number): Frame {
+    const spun = ({ x, y, w, h }: Crop): Crop => {
+        for (let i = 0; i < wrap4(quarters); i++) [x, y, w, h] = [-y, x, h, w];
+        return { x, y, w, h };
+    };
+    const next = {
         ...frame,
         turns: wrap4(frame.turns + quarters),
-        crop: { x, y, w, h },
+        crop: spun(frame.crop),
+        loose: spun(frame.loose),
     };
+    if (frame.pages === 1 || frame.shape === 'free' || quarters % 2 === 0)
+        return next;
+    return largest(size, next, leaning(size, frame, frame.shape));
+}
+
+/** on one page or two; a shape carries over to each */
+export function paged(size: Size, frame: Frame, pages: 1 | 2): Frame {
+    const next = { ...frame, pages };
+    if (frame.shape === 'free') return next;
+    return largest(size, next, leaning(size, frame, frame.shape));
 }
 
 /** flipped as it now looks: across swaps left and right, down swaps top and bottom */
 export function flipped(frame: Frame, way: 'across' | 'down'): Frame {
-    const { x, y, w, h } = frame.crop;
     const across = way === 'across';
+    const over = ({ x, y, w, h }: Crop): Crop => ({
+        x: across ? -x : x,
+        y: across ? y : -y,
+        w,
+        h,
+    });
     return {
         ...frame,
         mirror: !frame.mirror,
         turns: wrap4((across ? 0 : 2) - frame.turns),
         tilt: frame.tilt ? -frame.tilt : 0,
-        crop: { x: across ? -x : x, y: across ? y : -y, w, h },
+        crop: over(frame.crop),
+        loose: over(frame.loose),
     };
 }
 
-/** the largest crop of a shape; asking for the same shape again stands it on its side */
+/** the largest crop of a shape; asking for the same shape again stands it on its side, and free goes back to the crop before any */
 export function shaped(size: Size, frame: Frame, shape: Shape): Frame {
-    if (shape === 'free') return { ...frame, shape };
-    const { width: W, height: H } = turnedSize(size, frame);
+    const loose = frame.shape === 'free' ? frame.crop : frame.loose;
+    if (shape === 'free') return { ...frame, shape, crop: loose };
     const [a, b] = shape.split(':').map(Number) as [number, number];
-    const long = Math.max(a, b) / Math.min(a, b);
-    const now = cropOf(size, frame);
-    const wide = frame.shape === shape ? now.width <= now.height : W >= H;
-    const ratio = wide ? long : 1 / long;
-    const width = Math.min(W, H * ratio);
-    return {
-        ...frame,
-        shape,
-        crop: { x: 0, y: 0, w: width / W, h: width / ratio / H },
-    };
+    const ratio =
+        frame.shape === shape ? 1 / leaning(size, frame, shape) : a / b;
+    return largest(size, { ...frame, shape, loose }, ratio);
 }
 
 /** true when the tilted photo covers the whole box */

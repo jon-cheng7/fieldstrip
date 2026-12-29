@@ -28,6 +28,7 @@ export function streaked(
     look: Look,
     turn: ArrayLike<number>,
     long: number,
+    most = Infinity,
 ): ImageData {
     if (!look.streak) return image;
     const { width, height, data } = image;
@@ -39,7 +40,10 @@ export function streaked(
     for (let y = 0, i = 0; y < height; y++)
         for (let x = 0; x < width; x++, i += 4) {
             const much = moves(x + 0.5, y + 0.5);
-            const steps = Math.ceil(Math.hypot(dx, dy) * 2 * much);
+            const steps = Math.min(
+                most,
+                Math.ceil(Math.hypot(dx, dy) * 2 * much),
+            );
             const sum = [0, 0, 0];
             let all = 0;
             for (let k = 0; k < steps && steps > 1; k++) {

@@ -4,7 +4,7 @@
 import { button, el, pen } from './dom.ts';
 import { FINISHES, type FinishName } from './finish.ts';
 import type { Look } from './look.ts';
-import { BANDS, PARTS, type PartName, type Vec } from './model.ts';
+import { BANDS, ORDER, type PartName, type Vec } from './model.ts';
 import { toneColour } from './preview.ts';
 import { drawCamera, type Drawn } from './raster.ts';
 
@@ -102,7 +102,7 @@ export function buildCamera(
     /** a hand is on the menu's grip */
     let pulled = false;
     let apart = 0;
-    const lifts = PARTS.map(() => 0);
+    const lifts = ORDER.map(() => 0);
     const turn = { ...TURN };
     let bands: Vec[] = [];
     let finish = FINISHES.khaki;
@@ -135,9 +135,8 @@ export function buildCamera(
             moving = true;
             return from + (to - from) * settle;
         };
-        PARTS.forEach((part, i) => {
-            const up =
-                minded && open && part.name === held && part.name !== 'body';
+        ORDER.forEach((part, i) => {
+            const up = minded && open && part === held && part !== 'body';
             lifts[i] = near(lifts[i]!, up ? 0.22 : 0);
         });
         if (!minded) {
@@ -219,7 +218,7 @@ export function buildCamera(
             wide: width - 2,
             high: height - 2,
         };
-        const level = PARTS.map(() => 0);
+        const level = ORDER.map(() => 0);
         for (const { part, ctx: small } of icons)
             small.putImageData(
                 drawCamera(

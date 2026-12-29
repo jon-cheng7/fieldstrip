@@ -5,6 +5,8 @@ import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './style.css';
 import { AUTO, meter, type Spot } from './auto.ts';
+import { bent, carried, FLAT } from './bend.ts';
+import { BARE, matOf, reshaped } from './border.ts';
 import { button, el } from './dom.ts';
 import { buildDrop } from './drop.ts';
 import {
@@ -14,7 +16,14 @@ import {
     wearFinish,
     type FinishName,
 } from './finish.ts';
-import { framed, MOST_TILT, shaped, WHOLE, type Frame } from './frame.ts';
+import {
+    framed,
+    MOST_TILT,
+    paged,
+    shaped,
+    WHOLE,
+    type Frame,
+} from './frame.ts';
 import { between, GRADE, ungraded } from './grade.ts';
 import { startHistory } from './history.ts';
 import { icon, type IconName } from './icons.ts';
@@ -27,11 +36,10 @@ import { openPhoto, testCard, type Photo } from './photo.ts';
 import { paint } from './preview.ts';
 import { freshSwatch } from './recolour.ts';
 import { buildSave } from './save.ts';
-import { splitUp } from './split.ts';
 import { buildStage } from './stage.ts';
-import { streaked } from './streak.ts';
 import { buildStrip } from './strip.ts';
 import { cssOf } from './swatches.ts';
+import { keepWork, lastWork, type Work } from './work.ts';
 
 let photo = testCard();
 let look: Look = { ...START };
@@ -54,8 +62,12 @@ let aiming: {
 let picking: ImageData | null = null;
 /** the swatch whose reach is on show, with everything else greyed */
 let only: Swatch | null = null;
-/** what was kept sharp before the subject's ring was picked up */
+/** the subject's ellipse is only marked while it is */
 let shutterOpen = false;
+/** a photo is on show, so there's work to keep */
+let awake = false;
+/** the last work couldn't be kept, and we've said so */
+let warned = false;
 let due = 0;
 /** what the tone chart shows now */
 let charted: { look?: Look; photo?: Photo } = {};
@@ -97,9 +109,22 @@ const grown = new Promise<void>((resolve, reject) => {
     grower.addEventListener('error', reject);
 });
 grown.catch(() => stage.say("The grain didn't load. Try refreshing."));
-const strip = buildStrip((style) => {
-    land();
-    change({ style }, true);
+const strip = buildStrip({
+    pick: (style) => {
+        land();
+        change({ style }, true);
+    },
+    wear: ({ name, look: worn }) => {
+        land();
+        look = { ...look, ...worn };
+        settle(['Look', name]);
+        redraw();
+    },
+    now: () => {
+        land();
+        return look;
+    },
+    refused: () => stage.say("This browser can't keep your looks."),
 });
 const app = document.querySelector<HTMLElement>('#app')!;
 const camera = buildCamera(
@@ -125,9 +150,16 @@ const panel = buildPanel(
         turn: (quarters) => stage.turn(quarters),
         flip: (way) => stage.flip(way),
         shape: (shape) => reframe(shaped(photo, frame, shape), true),
+        pages: (pages) => reframe(paged(photo, frame, pages), true),
         tilt: (degrees, done) => tilt(degrees, done),
         level: (on) => stage.setLevelling(on),
         draw: (on) => stage.setDrawing(on),
+        bend: (on) => stage.setBending(on),
+        unbend: () => reframe({ ...frame, tip: FLAT }, true),
+        border: (part, done) =>
+            reframe({ ...frame, border: { ...frame.border, ...part } }, done),
+        borderShape: (shape) =>
+            reframe({ ...frame, border: reshaped(frame.border, shape) }, true),
         startOver: () => {
             land();
             look = { ...START };
@@ -141,11 +173,11 @@ const panel = buildPanel(
         {
             press: () => {
                 land();
-                glide({ ...look, ...meter(photo, frame, look)() });
+                glide({ ...look, ...meter(straight(), frame, look)() });
             },
             lift: () => {
                 land();
-                const ask = meter(photo, frame, look);
+                const ask = meter(straight(), frame, look);
                 aiming = { ask, from: look, to: look, next: 0 };
                 follow();
             },
@@ -166,24 +198,12 @@ const panel = buildPanel(
             },
         },
     ),
-    buildRing('Drag onto a colour', '', 'fs-dropper', {
+    buildRing(icon('dropper'), 'Drag onto a colour', 'fs-picker', {
         press: () => stage.say('Drag it onto a colour in the photo.'),
         lift: () => {
             land();
-            const { width, height, turn } = framed(photo, frame);
-            const side =
-                (Math.max(width, height) * photo.sample.width) / photo.width;
-            picking = paint(
-                splitUp(
-                    streaked(photo.sample, look, turn, side),
-                    look,
-                    turn,
-                    side,
-                ),
-                photo.levels,
-                ungraded(look),
-                photo.stage,
-            ).image;
+            const { sample, stage: small } = straight();
+            picking = paint(sample, photo.levels, ungraded(look), small).image;
         },
         move: (x, y) => {
             const spot = stage.spot(x, y, PICK);
@@ -344,8 +364,16 @@ function land(): void {
     change(to, true);
 }
 
+/** the photo's small copies with its perspective put right */
+const straight = (): Photo => bent(photo, frame.tip);
+
 function reframe(next: Frame, done: boolean): void {
     land();
+    if (look.still && next.tip !== frame.tip)
+        look = {
+            ...look,
+            still: carried(look.still, photo, frame.tip, next.tip),
+        };
     frame = next;
     stage.reframe(frame);
     panel.frame(frame);
@@ -358,8 +386,8 @@ function tilt(degrees: number, done: boolean): void {
 }
 
 /** a change is finished, so it joins the history */
-function settle(): void {
-    history.add({ look, frame });
+function settle(called?: [name: string, value: string]): void {
+    history.add({ look, frame }, called);
     sync();
 }
 
@@ -368,9 +396,41 @@ function sync(): void {
     panel.frame(frame);
     camera.sync(look);
     strip.sync(look);
-    strip.draw(photo, look, frame);
+    // the thumbnails go without a border
+    strip.draw(straight(), look, { ...frame, border: BARE });
     save.sync();
     syncHistory();
+    if (awake) void keep();
+}
+
+/** keeps the work for the next visit */
+async function keep(): Promise<void> {
+    try {
+        await keepWork({
+            file: photo.file,
+            steps: history.steps,
+            at: history.at,
+        });
+        warned = false;
+    } catch {
+        if (warned || !photo.file) return;
+        warned = true;
+        stage.say(
+            "This browser can't keep your work. Export it before you leave.",
+        );
+    }
+}
+
+/** brings back the last visit's work, unless something was opened first */
+async function wake(): Promise<void> {
+    try {
+        const work = await lastWork();
+        const last = work?.file ? await openPhoto(work.file) : photo;
+        if (!awake) show(last, work);
+        else if (last !== photo) letGo(last);
+    } catch {
+        if (!awake) show(photo);
+    }
 }
 
 /** undo, redo, or any step in the list */
@@ -397,7 +457,7 @@ function letGo({ full }: Photo): void {
 async function print(
     long: number,
     onPart: (done: number) => void,
-): Promise<HTMLCanvasElement> {
+): Promise<HTMLCanvasElement[]> {
     if (!engine) throw new Error('no engine');
     land();
     const [ours, framing, looks] = [photo, frame, look];
@@ -412,15 +472,19 @@ async function print(
     }
 }
 
-function show(next: Photo): void {
+/** `work` is what was done to it on an earlier visit */
+function show(next: Photo, work: Work | null = null): void {
     land();
+    awake = true;
+    app.classList.remove('fs-waking');
     if (photo !== next) {
         if (photo !== saving) letGo(photo);
         frame = WHOLE;
-        look = { ...look, still: null };
+        look = { ...START };
     }
     photo = next;
-    history = startHistory({ look, frame });
+    history = startHistory({ look, frame }, work);
+    ({ look, frame } = history.steps[history.at]!.edit);
     stage.show(photo.name, photo, frame);
     panel.describe(photo);
     const millions = (photo.width * photo.height) / 1e6;
@@ -526,10 +590,11 @@ closeKey.title = 'Click for true size, scroll on the photo to zoom';
 const zoomText = closeKey.querySelector('span')!;
 const compareKey = key('compare', 'Compare', () => {});
 compareKey.title = 'Hold to see the original';
-const save = buildSave(
-    () => ({ ...framed(photo, frame), name: photo.name }),
-    print,
-);
+const save = buildSave(() => {
+    const { pages, border } = frame;
+    const { width, height } = matOf(framed(photo, frame), border, pages);
+    return { width: width / pages, height, pages, name: photo.name };
+}, print);
 const exportDrop = buildDrop(
     key('save', 'Export', () => exportDrop.toggle(), 'fs-main'),
     'Export',
@@ -597,6 +662,7 @@ app.append(
     panel.node,
 );
 panel.hold(null);
-show(photo);
+app.classList.add('fs-waking');
+void wake();
 if (!engine)
     stage.say('This browser is missing WebGL 2, which draws the photo.');

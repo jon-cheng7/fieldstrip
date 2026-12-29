@@ -22,6 +22,14 @@ export function button(
     return node;
 }
 
+/** a small × that goes beside a button, to undo what it did */
+export function clearKey(name: string, onClick: () => void): HTMLButtonElement {
+    const node = button('×', onClick, 'fs-btn fs-clear');
+    node.setAttribute('aria-label', name);
+    node.title = name;
+    return node;
+}
+
 /** a canvas's 2d context, which every browser we run in has */
 export function pen(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
     const ctx = canvas.getContext('2d', { willReadFrequently: true });

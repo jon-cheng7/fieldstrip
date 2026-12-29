@@ -12,8 +12,6 @@ const LAMP = 6;
 /** how near the knob comes to the lamp, and how far it stays from the edge */
 const NEAREST = 15;
 const EDGE = 5;
-/** the glow a drag starts with when there was none */
-const LIT = 60;
 /** degrees off its spoke before a drag in or out counts as a new colour */
 const SLACK = 12;
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -128,7 +126,7 @@ export function buildGlow(change: Change): GlowPad {
 
     function set(part: Partial<Look>, done: boolean): void {
         // there's nothing to see until it's on
-        if (!look.halation) part = { halation: LIT, ...part };
+        if (!look.halation) part = { halation: START.halation, ...part };
         show(part);
         change(part, done);
     }

@@ -24,7 +24,7 @@ export interface Leak {
 
 /** null when no light gets in */
 export function leakOf(look: Look, { width, height }: Size): Leak | null {
-    if (!look.leak || !look.leakLight) return null;
+    if (!look.leakOn || !look.leak || !look.leakLight) return null;
     const turn = (look.leakWay * Math.PI) / 180;
     const [x, y] = [Math.cos(turn), -Math.sin(turn)];
     const long = Math.max(width, height);

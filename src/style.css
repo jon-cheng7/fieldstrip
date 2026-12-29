@@ -286,6 +286,11 @@ body {
     position: relative;
 }
 
+/* until the last visit's photo is back */
+.fs-waking .fs-figure {
+    visibility: hidden;
+}
+
 .fs-photo {
     display: block;
     width: 100%;
@@ -365,11 +370,27 @@ body {
     overflow: hidden;
 }
 
-/* four corners of a viewfinder, with everything outside them dimmed */
+/* the crop and its border, with everything outside them dimmed */
+.fs-mount {
+    position: absolute;
+    box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.6);
+}
+
+/* where one page ends and the next begins */
+.fs-paired::after {
+    content: '';
+    position: absolute;
+    inset: 0 calc(50% - 1px);
+    background: repeating-linear-gradient(
+        var(--fs-accent) 0 8px,
+        var(--fs-ink) 8px 12px
+    );
+}
+
+/* four corners of a viewfinder */
 .fs-crop {
     --fs-tick: linear-gradient(var(--fs-accent), var(--fs-accent)) no-repeat;
     position: absolute;
-    box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.6);
     outline: 1px solid rgb(255 255 255 / 0.5);
     outline-offset: -1px;
     background:
@@ -453,6 +474,40 @@ body {
     border: 2px solid #fff;
     border-radius: 50%;
     background: var(--fs-accent);
+}
+
+/* perspective: a grid that tips with the photo */
+.fs-grid {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: rgb(0 0 0 / 0.35);
+    stroke-width: 3;
+}
+
+.fs-grid path {
+    vector-effect: non-scaling-stroke;
+}
+
+.fs-grid path + path {
+    stroke: rgb(255 255 255 / 0.8);
+    stroke-width: 1;
+}
+
+.fs-finder:not(.fs-bending) .fs-grid {
+    display: none;
+}
+
+.fs-bending .fs-crop {
+    background: none;
+}
+
+.fs-bending .fs-crop::before,
+.fs-bending .fs-crop::after,
+.fs-bending .fs-crop b {
+    display: none;
 }
 
 .fs-line {
@@ -731,6 +786,9 @@ body {
 .fs-card span {
     display: block;
     padding: 6px 0 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .fs-card:hover canvas {
@@ -747,6 +805,80 @@ body {
 
 .fs-card:focus-visible {
     outline-offset: 1px;
+}
+
+.fs-fresh i {
+    display: grid;
+    place-items: center;
+    height: 58px;
+    border: 2px dashed var(--fs-mid);
+    font: 400 22px/1 var(--fs-pixel);
+}
+
+.fs-fresh:hover i {
+    border-color: var(--fs-ink);
+}
+
+.fs-fresh:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.fs-fresh:disabled i {
+    border-color: var(--fs-mid);
+}
+
+.fs-saved {
+    position: relative;
+    min-width: 0;
+}
+
+.fs-saved .fs-card {
+    width: 100%;
+}
+
+.fs-forget {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border: 0;
+    background: var(--fs-ink);
+    color: var(--fs-pale);
+    font: 700 12px/1 var(--fs-text);
+    opacity: 0;
+    cursor: pointer;
+}
+
+.fs-saved:hover .fs-forget,
+.fs-forget:focus-visible {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .fs-forget {
+        opacity: 1;
+    }
+}
+
+.fs-forget.fs-sure {
+    background: var(--fs-accent);
+    color: var(--fs-on-accent);
+}
+
+/* over the name it's changing */
+.fs-rename {
+    position: absolute;
+    inset: auto 0 -3px;
+    width: 100%;
+    height: 22px;
+    padding: 0 3px;
+    border: 2px solid var(--fs-ink);
+    background: var(--fs-white);
+    color: var(--fs-ink);
+    font: 500 12px/1 var(--fs-text);
 }
 
 /* panel */
@@ -858,13 +990,21 @@ body {
     background-color: var(--fs-accent);
 }
 
-.fs-body > .fs-sub:first-child {
+.fs-body > .fs-sub:first-child,
+.fs-body > :first-child > .fs-switch {
     margin-top: 0;
 }
 
 .fs-sub {
     margin: 12px 0 4px;
     font: 400 16.5px/1 var(--fs-pixel);
+}
+
+.fs-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
 }
 
 /* a spirit level: the bubble is the handle */
@@ -910,8 +1050,45 @@ body {
     width: 100%;
 }
 
+/* a heading with its buttons beside it */
+.fs-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 12px 0 4px;
+}
+
+.fs-title-row .fs-sub {
+    margin: 0 4px 0 0;
+}
+
+.fs-title-row .fs-sub + .fs-btn,
+.fs-subject .fs-clear {
+    margin-left: auto;
+}
+
+.fs-title-row .fs-key {
+    flex: none;
+    width: 30px;
+}
+
+.fs-pair {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.fs-clear {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    padding: 0 0 2px;
+}
+
 .fs-over {
-    margin-top: 10px;
+    flex: none;
+    align-self: start;
+    margin: 8px 12px 12px;
 }
 
 .fs-check {
@@ -1090,7 +1267,7 @@ body {
     pointer-events: none;
 }
 
-.fs-meter.fs-dropper {
+.fs-meter.fs-picker {
     background: radial-gradient(
         transparent 11px,
         #14191c 11.5px 13px,
@@ -1098,7 +1275,13 @@ body {
     );
 }
 
-.fs-auto.fs-dropper,
+.fs-auto.fs-picker {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    padding: 0 0 2px;
+}
+
 .fs-chips {
     display: flex;
     gap: 6px;
@@ -1222,6 +1405,21 @@ body {
 
 .fs-key + .fs-key {
     margin-left: -2px;
+}
+
+/* rows of four, or three, sharing their edges */
+.fs-shapes {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 4px 0 6px 2px;
+}
+
+.fs-thirds {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.fs-shapes .fs-key {
+    margin: 0 0 -2px -2px;
 }
 
 .fs-range {

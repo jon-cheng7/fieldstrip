@@ -2,6 +2,8 @@
 // Scroll to zoom; a drag on it pans or zooms, by the tool in hand.
 // Drag from outside it to turn or flip it; with the camera's body in hand, crop it too
 
+import { bentGrid, tipped } from './bend.ts';
+import { matOf, type Mat } from './border.ts';
 import { el } from './dom.ts';
 import type { Spot } from './auto.ts';
 import type { View } from './engine.ts';
@@ -14,6 +16,7 @@ import {
     slid,
     turned,
     WHOLE,
+    type Box,
     type Frame,
     type Size,
 } from './frame.ts';
@@ -47,6 +50,8 @@ export interface Stage {
     setFraming(on: boolean): void;
     /** the next drag draws a line to level the photo by */
     setLevelling(on: boolean): void;
+    /** drags tip the photo, for perspective */
+    setBending(on: boolean): void;
     /** the next drag draws an ellipse around the subject */
     setDrawing(on: boolean): void;
     /** marks a look's subject on the photo, to be dragged about; null for no marks */
@@ -75,6 +80,7 @@ type Drag =
     | { kind: 'box'; x: number; y: number }
     | { kind: 'crop'; x: number; y: number; from: Frame; side: Point | null }
     | { kind: 'line'; x: number; y: number }
+    | { kind: 'bend'; x: number; y: number; from: Frame }
     | { kind: 'draw'; x: number; y: number; was: Oval | null }
     | {
           kind: 'subject';
@@ -121,6 +127,9 @@ const SCRUB = 120;
 /** how near true size counts as true size when dragging */
 const CATCH = 0.04;
 const MOST_ZOOM = 8;
+/** squares across the perspective grid */
+const SQUARES = 8;
+const SVG = 'http://www.w3.org/2000/svg';
 
 export function buildStage(hears: StageHears): Stage {
     const canvas = el('canvas', 'fs-photo');
@@ -129,9 +138,16 @@ export function buildStage(hears: StageHears): Stage {
     const high = el('b');
     const cropSize = el('b');
     const crop = el('div', 'fs-crop', cropSize);
+    const mount = el('div', 'fs-mount');
     const line = el('div', 'fs-line');
     line.hidden = true;
-    const finder = el('div', 'fs-finder', crop, line);
+    const grid = document.createElementNS(SVG, 'svg');
+    grid.classList.add('fs-grid');
+    grid.setAttribute('preserveAspectRatio', 'none');
+    // dark under light, so it shows on any photo
+    const strokes = [0, 1].map(() => document.createElementNS(SVG, 'path'));
+    grid.append(...strokes);
+    const finder = el('div', 'fs-finder', grid, mount, crop, line);
     finder.hidden = true;
     const feather = el('i');
     const oval = el('div', 'fs-oval', feather, el('b'));
@@ -167,6 +183,7 @@ export function buildStage(hears: StageHears): Stage {
     let frame = WHOLE;
     let framing = false;
     let levelling = false;
+    let bending = false;
     let drawing = false;
     /** the look whose subject is marked */
     let marked: Look | null = null;
@@ -182,6 +199,8 @@ export function buildStage(hears: StageHears): Stage {
     let view: View = { x: 0, y: 0, scale: 1, width: 1, height: 1 };
     /** the size of whatever is on show, before it is fitted */
     let shown: Size = size;
+    /** how far the border sticks out past the photo when framing: left, top, right, bottom */
+    let spare: [number, number, number, number] = [0, 0, 0, 0];
     let drag: Drag | null = null;
     let moved = false;
     /** true while the photo swings into place by itself */
@@ -203,30 +222,43 @@ export function buildStage(hears: StageHears): Stage {
         };
     };
 
+    /** the picture and its border, in picture pixels */
+    const matNow = (): Mat =>
+        matOf(framed(size, frame), frame.border, frame.pages);
+
     function lay(): void {
         const sharp = sharpness();
         const space = room();
         const roomX = space.width * sharp;
         const roomY = space.height * sharp;
         const picture = framed(size, frame);
-        fitted = Math.min(roomX / picture.width, roomY / picture.height);
+        const mat = matNow();
+        fitted = Math.min(roomX / mat.width, roomY / mat.height);
         if (zoom !== null && zoom !== 1 && zoom <= fitted) zoom = null;
         node.classList.toggle('fs-close', zoom !== null);
         if (zoom !== null) {
             const width = Math.max(
                 1,
-                Math.floor(Math.min(roomX, picture.width * zoom)),
+                Math.floor(Math.min(roomX, mat.width * zoom)),
             );
             const height = Math.max(
                 1,
-                Math.floor(Math.min(roomY, picture.height * zoom)),
+                Math.floor(Math.min(roomY, mat.height * zoom)),
             );
             shown = { width: width / zoom, height: height / zoom };
             const halfX = shown.width / 2;
             const halfY = shown.height / 2;
             middle = {
-                x: clamp(middle.x, halfX, picture.width - halfX),
-                y: clamp(middle.y, halfY, picture.height - halfY),
+                x: clamp(
+                    middle.x,
+                    mat.left + halfX,
+                    mat.left + mat.width - halfX,
+                ),
+                y: clamp(
+                    middle.y,
+                    mat.top + halfY,
+                    mat.top + mat.height - halfY,
+                ),
             };
             // whole pixels at true size, so nothing is blurred
             const snap = (v: number): number =>
@@ -239,37 +271,65 @@ export function buildStage(hears: StageHears): Stage {
                 height,
             };
         } else {
-            const all = photoBox(size, frame);
+            const photo = photoBox(size, frame);
+            const box = cropBox(size, frame);
+            // a crop's drag sees the whole photo, and mustn't change the scale under itself
+            const bare = drag?.kind === 'crop';
+            const outer: Box = {
+                left: box.left + mat.left,
+                top: box.top + mat.top,
+                right: box.right - mat.left,
+                bottom: box.bottom - mat.top,
+            };
+            if (!bare)
+                spare = [
+                    Math.max(0, photo.left - outer.left),
+                    Math.max(0, photo.top - outer.top),
+                    Math.max(0, outer.right - photo.right),
+                    Math.max(0, outer.bottom - photo.bottom),
+                ];
+            const all: Box = {
+                left: photo.left - spare[0],
+                top: photo.top - spare[1],
+                right: photo.right + spare[2],
+                bottom: photo.bottom + spare[3],
+            };
             shown = framing
                 ? { width: all.right - all.left, height: all.bottom - all.top }
-                : picture;
+                : mat;
             const shape = shown.width / shown.height;
             const width = Math.max(
                 1,
                 Math.floor(Math.min(roomX, roomY * shape)),
             );
             view = {
-                x: framing ? all.left + picture.width / 2 : 0,
-                y: framing ? all.top + picture.height / 2 : 0,
+                x: framing ? all.left + picture.width / 2 : mat.left,
+                y: framing ? all.top + picture.height / 2 : mat.top,
                 scale: shown.width / width,
                 width,
                 height: Math.max(1, Math.round(width / shape)),
+                bare,
             };
             if (framing) {
-                const box = cropBox(size, frame);
                 const share = (v: number, of: number): string =>
                     `${(v / of) * 100}%`;
-                crop.style.left = share(box.left - all.left, shown.width);
-                crop.style.top = share(box.top - all.top, shown.height);
-                crop.style.width = share(box.right - box.left, shown.width);
-                crop.style.height = share(box.bottom - box.top, shown.height);
+                const put = ({ style }: HTMLElement, at: Box): void => {
+                    style.left = share(at.left - all.left, shown.width);
+                    style.top = share(at.top - all.top, shown.height);
+                    style.width = share(at.right - at.left, shown.width);
+                    style.height = share(at.bottom - at.top, shown.height);
+                };
+                put(crop, box);
+                put(mount, bare ? box : outer);
+                mount.classList.toggle('fs-paired', frame.pages === 2);
                 cropSize.textContent = `${picture.width} × ${picture.height}`;
+                if (bending) drawGrid();
             }
         }
         figure.style.width = `${view.width / sharp}px`;
         figure.style.height = `${view.height / sharp}px`;
-        wide.textContent = `${Math.round(zoom ? shown.width : picture.width)} px`;
-        high.textContent = `${Math.round(zoom ? shown.height : picture.height)} px`;
+        wide.textContent = `${Math.round(zoom ? shown.width : mat.width)} px`;
+        high.textContent = `${Math.round(zoom ? shown.height : mat.height)} px`;
         hears.move();
     }
 
@@ -307,11 +367,15 @@ export function buildStage(hears: StageHears): Stage {
 
     /** fills the stage with a box, given by two of its corners in picture pixels */
     function zoomInto(a: Point, b: Point): void {
-        const { width, height } = framed(size, frame);
-        const left = clamp(Math.min(a.x, b.x), 0, width);
-        const right = clamp(Math.max(a.x, b.x), 0, width);
-        const top = clamp(Math.min(a.y, b.y), 0, height);
-        const bottom = clamp(Math.max(a.y, b.y), 0, height);
+        const mat = matNow();
+        const across = (v: number): number =>
+            clamp(v, mat.left, mat.left + mat.width);
+        const down = (v: number): number =>
+            clamp(v, mat.top, mat.top + mat.height);
+        const left = across(Math.min(a.x, b.x));
+        const right = across(Math.max(a.x, b.x));
+        const top = down(Math.min(a.y, b.y));
+        const bottom = down(Math.max(a.y, b.y));
         // drawn wholly beside the photo
         if (left === right || top === bottom) return;
         const space = room();
@@ -363,7 +427,7 @@ export function buildStage(hears: StageHears): Stage {
         void settle(
             turnedBy(from),
             turnedBy(quarters * 90),
-            quarters % 4 ? turned(frame, quarters) : null,
+            quarters % 4 ? turned(size, frame, quarters) : null,
         );
     }
 
@@ -441,6 +505,30 @@ export function buildStage(hears: StageHears): Stage {
                     ? 'nwse-resize'
                     : 'nesw-resize';
 
+    /** a place in the photo, in picture pixels */
+    function onPicture(x: number, y: number): Point {
+        const { from, turn } = framed(size, frame);
+        const [dx, dy] = [x - from[0], y - from[1]];
+        return {
+            x: turn[0] * dx + turn[1] * dy,
+            y: turn[2] * dx + turn[3] * dy,
+        };
+    }
+
+    function drawGrid(): void {
+        const { x, y } = view;
+        const box = [x, y, shown.width, shown.height];
+        grid.setAttribute('viewBox', box.join(' '));
+        const ends = bentGrid(frame.tip, size, SQUARES).map((line) =>
+            line
+                .map(([u, v]) => onPicture(u * size.width, v * size.height))
+                .map((at) => `${at.x} ${at.y}`)
+                .join('L'),
+        );
+        for (const stroke of strokes)
+            stroke.setAttribute('d', ends.map((line) => `M${line}`).join(''));
+    }
+
     /** what of the subject is under a point on the page */
     function gripOf(x: number, y: number): Grip | null {
         if (!marked?.still || borrowed || zooming()) return null;
@@ -488,6 +576,7 @@ export function buildStage(hears: StageHears): Stage {
             return way === 'box'
                 ? { kind: 'box', x, y }
                 : { kind: 'scrub', x, y, from: zoom ?? fitted };
+        if (bending && on) return { kind: 'bend', x, y, from: frame };
         // a crop's edge can be held from just outside the photo
         const side = framing ? sideAt(e) : null;
         const edge = side && (side.x || side.y);
@@ -518,7 +607,11 @@ export function buildStage(hears: StageHears): Stage {
     node.addEventListener('pointermove', (e) => {
         const { clientX: x, clientY: y } = e;
         if (!drag) {
-            finder.style.cursor = levelling ? 'crosshair' : cursorOf(sideAt(e));
+            finder.style.cursor = levelling
+                ? 'crosshair'
+                : bending
+                  ? 'grab'
+                  : cursorOf(sideAt(e));
             canvas.style.cursor =
                 drawing && !borrowed
                     ? 'crosshair'
@@ -566,6 +659,20 @@ export function buildStage(hears: StageHears): Stage {
                         : slid(size, from, dx, dy),
                     false,
                 );
+                return;
+            }
+            case 'bend': {
+                const { from } = drag;
+                const { turn } = framed(size, from);
+                const dx = (x - drag.x) * step;
+                const dy = (y - drag.y) * step;
+                const tip = tipped(
+                    from.tip,
+                    size,
+                    turn[0] * dx + turn[2] * dy,
+                    turn[1] * dx + turn[3] * dy,
+                );
+                hears.frame({ ...from, tip }, false);
                 return;
             }
             case 'line': {
@@ -655,6 +762,7 @@ export function buildStage(hears: StageHears): Stage {
                 setClose(zoom === null, under(x, y));
                 return;
             }
+            case 'bend':
             case 'crop':
                 if (moved) hears.frame(dropped ? frame : was.from, true);
                 return;
@@ -802,6 +910,11 @@ export function buildStage(hears: StageHears): Stage {
         setLevelling: (on) => {
             levelling = on;
             finder.classList.toggle('fs-levelling', on);
+        },
+        setBending: (on) => {
+            bending = on;
+            finder.classList.toggle('fs-bending', on);
+            if (on) drawGrid();
         },
         setDrawing: (on) => {
             drawing = on;

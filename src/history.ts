@@ -1,6 +1,8 @@
 // The history: every settled change, in order, with a place in it to stand
 
 import { AUTO } from './auto.ts';
+import { isTipped } from './bend.ts';
+import type { Border } from './border.ts';
 import type { Frame } from './frame.ts';
 import { GRADE, readyIn, REGIONS } from './grade.ts';
 import { START, type Look, type Swatch } from './look.ts';
@@ -22,8 +24,8 @@ export interface History {
     steps: readonly Step[];
     /** which step we are standing on */
     at: number;
-    /** adds a step after this one, and forgets any that were undone */
-    add(edit: Edit): void;
+    /** adds a step after this one, and forgets any that were undone; `called` names it, or else what changed does */
+    add(edit: Edit, called?: [name: string, value: string]): void;
     /** the edit at a step, now stood on; null when there is no such step */
     go(to: number): Edit | null;
 }
@@ -61,20 +63,24 @@ const NAMES: Record<keyof Look, string> = {
     invert: 'Subject invert',
     split: 'Colour split',
     splitWay: 'Split direction',
+    vignetteOn: 'Vignette',
     vignette: 'Vignette',
     vignetteSize: 'Vignette size',
     vignetteSoft: 'Vignette softness',
+    leakOn: 'Light leak',
     leak: 'Light leak',
     leakWay: 'Leak side',
     leakLight: 'Leak brightness',
     leakHue: 'Leak hue',
     leakShape: 'Leak shape',
+    grainOn: 'Grain',
     grain: 'Grain',
     amount: 'Amount',
     size: 'Size',
     roughness: 'Roughness',
     colour: 'Grain colour',
     format: 'Format',
+    halationOn: 'Halation',
     halation: 'Halation',
     own: 'Match light source',
     hue: 'Glow colour',
@@ -102,6 +108,15 @@ function describeSwatches(
     return ['Colour', ''];
 }
 
+function describeBorder(was: Border, now: Border): string {
+    if (was.on !== now.on) return now.on ? 'on' : 'off';
+    if (was.ink !== now.ink) return now.ink;
+    if (was.size !== now.size) return String(now.size);
+    if (now.shape === 'even') return now.shape;
+    const sides = now.shape.split(':');
+    return (now.aside ? sides.reverse() : sides).join(':');
+}
+
 function describe(before: Edit, after: Edit): [name: string, value: string] {
     const { frame: was } = before;
     const { frame: now } = after;
@@ -109,12 +124,18 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
         (key) => before.look[key] !== after.look[key],
     );
     if (!same(was, now)) {
-        if (looks.length) return ['Start over', ''];
+        // the subject goes along with the perspective
+        if (looks.some((key) => key !== 'still')) return ['Start over', ''];
+        if (!same(was.tip, now.tip))
+            return ['Perspective', isTipped(now.tip) ? '' : 'removed'];
         if (was.mirror !== now.mirror) return ['Flip', ''];
         if (was.turns !== now.turns) {
             const quarters = (now.turns - was.turns + 4) % 4;
             return ['Turn', ['', 'right', 'half way', 'left'][quarters]!];
         }
+        if (was.pages !== now.pages) return ['Pages', String(now.pages)];
+        if (!same(was.border, now.border))
+            return ['Border', describeBorder(was.border, now.border)];
         if (was.tilt !== now.tilt) return ['Tilt', `${now.tilt}°`];
         return ['Crop', now.shape === 'free' ? '' : now.shape];
     }
@@ -142,23 +163,28 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
         return describeSwatches(before.look.swatches, after.look.swatches);
     if (key === 'leakShape') return [NAMES[key], ''];
     if (key === 'still') return [NAMES[key], value ? '' : 'removed'];
-    if (key === 'own' || key === 'invert')
-        return [NAMES[key], value ? 'on' : 'off'];
+    if (typeof value === 'boolean') return [NAMES[key], value ? 'on' : 'off'];
     return [NAMES[key], String(value).replace('-', '−')];
 }
 
-export function startHistory(edit: Edit): History {
-    const steps: Step[] = [{ edit, name: 'Opened', value: '' }];
-    let at = 0;
+/** `kept` carries on from where an earlier one was left */
+export function startHistory(
+    edit: Edit,
+    kept: Pick<History, 'steps' | 'at'> | null = null,
+): History {
+    const steps: Step[] = kept
+        ? [...kept.steps]
+        : [{ edit, name: 'Opened', value: '' }];
+    let at = kept?.at ?? 0;
     return {
         steps,
         get at() {
             return at;
         },
-        add: (next) => {
+        add: (next, called) => {
             const before = steps[at]!.edit;
             if (same(before, next)) return;
-            const [name, value] = describe(before, next);
+            const [name, value] = called ?? describe(before, next);
             steps.splice(++at, Infinity, { edit: next, name, value });
         },
         go: (to) => {

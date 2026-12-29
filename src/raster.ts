@@ -1,7 +1,7 @@
 // Draws the camera in chunky pixels: flat light, dithered shading, an inked outline
 
 import { rgbOf, type Finish } from './finish.ts';
-import { PARTS, type PartName, type Tint, type Vec } from './model.ts';
+import { BUILDS, type PartName, type Tint, type Vec } from './model.ts';
 
 export interface Pose {
     /** how far apart the camera is, 0-1 */
@@ -27,7 +27,7 @@ type Tints = Record<Exclude<Tint, number | 'gap'>, Vec>;
 function tintsOf(finish: Finish): Tints {
     const leather = rgbOf(finish.leather);
     const ink = rgbOf(finish.ink);
-    return {
+    const plain: Tints = {
         metal: rgbOf(finish.pale),
         trim: rgbOf(finish.mid),
         leather,
@@ -36,6 +36,11 @@ function tintsOf(finish: Finish): Tints {
         knob: rgbOf(finish.accent),
         film: rgbOf(finish.accentDark),
         hole: leather.map((v, i) => v * 0.35 + ink[i]! * 0.4) as Vec,
+    };
+    const own = Object.entries(finish.camera ?? {});
+    return {
+        ...plain,
+        ...Object.fromEntries(own.map(([part, hex]) => [part, rgbOf(hex)])),
     };
 }
 
@@ -56,7 +61,7 @@ function shades(colour: Vec, ink: Vec): Vec[] {
     ];
 }
 
-/** `lifts` raises parts out of line, in the order of PARTS; `only` draws one part by itself */
+/** `lifts` raises parts out of line, in the order of ORDER; `only` draws one part by itself */
 export function drawCamera(
     width: number,
     height: number,
@@ -67,22 +72,24 @@ export function drawCamera(
     finish: Finish,
     only?: PartName,
 ): Drawn {
+    const parts = BUILDS[finish.build];
     const tints = tintsOf(finish);
     const ink = rgbOf(finish.ink);
+    const unwound = tints.trim.map((v, i) => v * 0.35 + ink[i]! * 0.65) as Vec;
     const [cy, sy] = [Math.cos(pose.yaw), Math.sin(pose.yaw)];
     const [ct, st] = [Math.cos(pose.tilt), Math.sin(pose.tilt)];
     const right: Vec = [cy, 0, -sy];
     const up: Vec = [-sy * st, ct, -cy * st];
     const ahead: Vec = [-sy * ct, -st, -cy * ct];
 
-    const along = PARTS.map((part) => {
+    const along = parts.map((part) => {
         const gone = ease(clamp(pose.apart * 1.28 - part.wait));
         return part.shut + (part.out - part.shut) * gone;
     });
 
     // measure it first, without the lifts, so picking a part up doesn't resize it
     let [left, base, far, top] = [Infinity, Infinity, -Infinity, -Infinity];
-    PARTS.forEach((part, i) => {
+    parts.forEach((part, i) => {
         if (only && part.name !== only) return;
         for (const { points } of part.pieces)
             for (let p = 0; p < points.length; p += 3) {
@@ -118,8 +125,13 @@ export function drawCamera(
     const syy = [0, 0, 0];
     const sz = [0, 0, 0];
     let pieces = 0;
-    PARTS.forEach((part, i) => {
+    parts.forEach((part, i) => {
         if (only && part.name !== only) return;
+        // red film is film in hand
+        const own =
+            part.name === 'film' && held !== 'film'
+                ? { ...tints, knob: tints.leather, film: unwound }
+                : tints;
         for (const { tint, points } of part.pieces) {
             const mine =
                 held === part.name && (tint === 'metal' || tint === 'trim');
@@ -130,7 +142,7 @@ export function drawCamera(
                       ? ink
                       : mine
                         ? tints.knob
-                        : tints[tint];
+                        : own[tint];
             const tones = shades(colour, ink);
             // the filter's bands are one sheet of glass, with no lines between
             if (typeof tint !== 'number' || tint === 0) pieces++;
@@ -247,7 +259,7 @@ export function drawCamera(
         }
 
     const pins = new Map<PartName, [number, number]>();
-    PARTS.forEach((part, i) => {
+    parts.forEach((part, i) => {
         if (pins.has(part.name)) return;
         const at: Vec = [
             part.pin[0],
@@ -265,7 +277,7 @@ export function drawCamera(
         partAt: (x, y) => {
             if (x < 0 || y < 0 || x >= width || y >= height) return null;
             const part = touch[Math.floor(y) * width + Math.floor(x)]!;
-            return part < 0 ? null : PARTS[part]!.name;
+            return part < 0 ? null : parts[part]!.name;
         },
     };
 }

@@ -1,12 +1,25 @@
 // The menu beside the photo: the tone chart, then the dials for whichever camera part is in hand
 
-import { button, el, pen } from './dom.ts';
+import { button, clearKey, el, pen } from './dom.ts';
 import type { FinishName } from './finish.ts';
 import { buildGlow } from './glow.ts';
 import { buildGrip, type Pull } from './grip.ts';
 import { GRADE } from './grade.ts';
 import { buildGrader } from './grader.ts';
-import { MOST_TILT, type Frame, type Shape } from './frame.ts';
+import { isTipped } from './bend.ts';
+import {
+    BARE,
+    type Border,
+    type BorderInk,
+    type BorderShape,
+} from './border.ts';
+import {
+    MOST_TILT,
+    RATIOS,
+    type Frame,
+    type Ratio,
+    type Shape,
+} from './frame.ts';
 import { icon, type IconName } from './icons.ts';
 import { keyRow } from './keys.ts';
 import { buildLeaker } from './leaker.ts';
@@ -28,12 +41,18 @@ export interface Handling {
     turn(quarters: number): void;
     flip(way: 'across' | 'down'): void;
     shape(shape: Shape): void;
+    pages(pages: 1 | 2): void;
     /** `done` is false while the level is still being dragged */
     tilt(degrees: number, done: boolean): void;
     /** starts or stops drawing a line to level by */
     level(on: boolean): void;
     /** the next drag on the photo draws around the subject */
     draw(on: boolean): void;
+    /** drags on the photo tip it, for perspective */
+    bend(on: boolean): void;
+    unbend(): void;
+    border(part: Partial<Border>, done: boolean): void;
+    borderShape(shape: BorderShape): void;
     startOver(): void;
 }
 
@@ -84,6 +103,32 @@ function choice<K extends 'grain' | 'format'>(
         change({ [key]: value }, true),
     );
     return { node: row.node, sync: (look) => row.press(look[key]) };
+}
+
+/** an effect to switch on by its name; off, it folds away, or stays and goes grey */
+function effect(
+    name: string,
+    key: 'vignetteOn' | 'leakOn' | 'halationOn' | 'grainOn',
+    off: 'folds' | 'greys',
+    change: Change,
+    ...inside: Control[]
+): Control {
+    const tick = el('input', 'fs-tick');
+    tick.type = 'checkbox';
+    tick.addEventListener('change', () =>
+        change({ [key]: tick.checked }, true),
+    );
+    const body = el('fieldset', 'fs-set', ...inside.map((c) => c.node));
+    return {
+        node: el('div', '', el('label', 'fs-sub fs-switch', name, tick), body),
+        sync: (look) => {
+            tick.checked = look[key];
+            if (off === 'folds') body.hidden = !look[key];
+            // the glow pad isn't a form's, so being disabled wouldn't stop it
+            else body.disabled = body.inert = !look[key];
+            for (const c of inside) c.sync(look);
+        },
+    };
 }
 
 function section(
@@ -200,10 +245,13 @@ export function buildPanel(
         handling.draw(on);
     };
     const drawKey = button(
-        'Draw around your subject',
+        '',
         () => setDrawing(drawKey.getAttribute('aria-pressed') !== 'true'),
-        'fs-btn fs-key fs-wide',
+        'fs-btn fs-key',
     );
+    drawKey.append(icon('pencil'));
+    drawKey.title = 'Draw around your subject';
+    drawKey.setAttribute('aria-label', drawKey.title);
     const feather = slider('Feather', 'feather', 0, change);
     const invert = el('input', 'fs-tick');
     invert.type = 'checkbox';
@@ -215,14 +263,23 @@ export function buildPanel(
         '',
         feather.node,
         el('label', 'fs-check', invert, 'Invert'),
-        button(
-            'Clear subject',
-            () => change({ still: null }, true),
-            'fs-btn fs-wide',
-        ),
+    );
+    const clear = clearKey('Clear subject', () =>
+        change({ still: null }, true),
     );
     // there's nothing to keep sharp until something moves
-    const subject = el('fieldset', 'fs-set fs-subject', drawKey, kept);
+    const subject = el(
+        'fieldset',
+        'fs-set fs-subject',
+        el(
+            'div',
+            'fs-title-row',
+            el('h3', 'fs-sub', 'Subject'),
+            drawKey,
+            clear,
+        ),
+        kept,
+    );
     const controls: Record<Exclude<PartName, 'body'>, Control[]> = {
         filter: [
             slider('Shift', 'shift', -100, change),
@@ -243,43 +300,59 @@ export function buildPanel(
             slider('Saturation', 'saturation', -100, change),
             heading('Colour grading'),
             buildGrader(change, glide),
-            heading('Selective colour'),
             buildSwatches(dropper, change, only),
         ],
         shutter: [
-            heading('Vignette'),
-            slider('Amount', 'vignette', -100, change),
-            {
-                node: edgeBody,
-                sync: (look) => {
-                    edgeBody.disabled = !look.vignette;
-                    for (const c of edges) c.sync(look);
-                },
-            },
             heading('Long exposure'),
             buildShaker(change),
             heading('Colour split'),
             buildSplitter(change),
-            heading('Subject'),
             {
                 node: subject,
                 sync: (look) => {
                     subject.disabled = !look.streak && !look.split;
                     if (subject.disabled) setDrawing(false);
                     kept.hidden = !look.still;
+                    clear.hidden = !look.still;
+                    drawKey.hidden = !!look.still;
                     feather.sync(look);
                     invert.checked = look.invert;
                 },
             },
-            heading('Light leak'),
-            buildLeaker(change),
+            effect(
+                'Light leak',
+                'leakOn',
+                'folds',
+                change,
+                buildLeaker(change),
+            ),
+            effect(
+                'Vignette',
+                'vignetteOn',
+                'folds',
+                change,
+                slider('Amount', 'vignette', -100, change),
+                {
+                    node: edgeBody,
+                    sync: (look) => {
+                        edgeBody.disabled = !look.vignette;
+                        for (const c of edges) c.sync(look);
+                    },
+                },
+            ),
         ],
         film: [
-            kind,
-            slider('Amount', 'amount', 0, change),
-            slider('Size', 'size', 0, change),
-            ...filmOnly,
-            ...glows,
+            effect(
+                'Grain',
+                'grainOn',
+                'greys',
+                change,
+                kind,
+                slider('Amount', 'amount', 0, change),
+                slider('Size', 'size', 0, change),
+                ...filmOnly,
+            ),
+            effect('Halation', 'halationOn', 'greys', change, ...glows),
         ],
     };
     const nodes = (part: keyof typeof controls): Node[] =>
@@ -302,18 +375,21 @@ export function buildPanel(
         link('CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/'),
     );
     const facts = el('dl', 'fs-facts');
+    const ratios = RATIOS.map((ratio): [Ratio, string] => [ratio, ratio]);
     const shape = keyRow<Shape>(
         'Crop shape',
-        [
-            ['free', 'Free'],
-            ['1:1', '1:1'],
-            ['4:5', '4:5'],
-            ['3:2', '3:2'],
-            ['16:9', '16:9'],
-        ],
+        [['free', 'Free'], ...ratios],
         handling.shape,
     );
+    shape.node.classList.add('fs-shapes');
     shape.node.title = 'Press a shape again to stand it on its side';
+    const paired = el('input', 'fs-tick');
+    paired.type = 'checkbox';
+    paired.addEventListener('change', () =>
+        handling.pages(paired.checked ? 2 : 1),
+    );
+    const pairedRow = el('label', 'fs-check', paired, 'Two pages');
+    pairedRow.title = 'Saves two files that join up, for a carousel';
     const moves = el(
         'div',
         'fs-keys',
@@ -348,22 +424,72 @@ export function buildPanel(
     );
     tilt.addEventListener('dblclick', () => handling.tilt(0, true));
     const setLevelling = (on: boolean): void => {
+        if (on) setBending(false);
         levelKey.setAttribute('aria-pressed', String(on));
         handling.level(on);
     };
     const levelKey = button(
-        'Draw along the horizon',
+        '',
         () => setLevelling(levelKey.getAttribute('aria-pressed') !== 'true'),
+        'fs-btn fs-key',
+    );
+    levelKey.append(icon('horizon'));
+    levelKey.title = 'Draw along the horizon';
+    levelKey.setAttribute('aria-label', levelKey.title);
+    const setBending = (on: boolean): void => {
+        if (on) setLevelling(false);
+        bendKey.setAttribute('aria-pressed', String(on));
+        handling.bend(on);
+    };
+    const bendKey = button(
+        'Tilt',
+        () => setBending(bendKey.getAttribute('aria-pressed') !== 'true'),
         'fs-btn fs-key fs-wide',
+    );
+    const unbend = clearKey('Clear perspective', handling.unbend);
+    const bordered = el('input', 'fs-tick');
+    bordered.type = 'checkbox';
+    bordered.addEventListener('change', () =>
+        handling.border({ on: bordered.checked }, true),
+    );
+    const borderShape = keyRow<BorderShape>(
+        'Border shape',
+        [['even', 'Even'], ...ratios],
+        handling.borderShape,
+    );
+    borderShape.node.classList.add('fs-shapes');
+    borderShape.node.title = 'Press a shape again to stand it on its side';
+    const borderSize = buildSlider('Size', 0, BARE.size, (size, done) =>
+        handling.border({ size }, done),
+    );
+    const borderInk = keyRow<BorderInk>(
+        'Border colour',
+        [
+            ['white', 'White'],
+            ['black', 'Black'],
+        ],
+        (ink) => handling.border({ ink }, true),
+    );
+    const borderBody = el(
+        'div',
+        '',
+        borderShape.node,
+        borderSize.node,
+        borderInk.node,
     );
     const finish = keyRow<FinishName>(
         'Finish',
         [
             ['khaki', 'Khaki'],
             ['silver', 'Silver'],
+            ['black', 'Black'],
+            ['walnut', 'Walnut'],
+            ['instant', 'Instant'],
+            ['toy', 'Toy'],
         ],
         wear,
     );
+    finish.node.classList.add('fs-shapes', 'fs-thirds');
 
     const menus: Record<PartName, HTMLElement> = {
         filter: section(
@@ -396,6 +522,7 @@ export function buildPanel(
             [
                 'split',
                 'splitWay',
+                'vignetteOn',
                 'vignette',
                 'vignetteSize',
                 'vignetteSoft',
@@ -404,6 +531,7 @@ export function buildPanel(
                 'still',
                 'feather',
                 'invert',
+                'leakOn',
                 'leak',
                 'leakWay',
                 'leakLight',
@@ -416,10 +544,13 @@ export function buildPanel(
         film: section(
             'Film',
             [
+                'grainOn',
+                'grain',
                 'amount',
                 'size',
                 'roughness',
                 'colour',
+                'halationOn',
                 'halation',
                 'own',
                 'hue',
@@ -428,9 +559,7 @@ export function buildPanel(
                 'mist',
             ],
             change,
-            ...nodes('film').slice(0, -glows.length),
-            el('h3', 'fs-sub', 'Halation'),
-            ...glows.map((c) => c.node),
+            ...nodes('film'),
         ),
         body: section(
             'Body',
@@ -438,20 +567,26 @@ export function buildPanel(
             change,
             el('h3', 'fs-sub', 'Crop'),
             shape.node,
-            el('h3', 'fs-sub', 'Level'),
+            pairedRow,
+            el('div', 'fs-title-row', el('h3', 'fs-sub', 'Level'), levelKey),
             el('label', 'fs-row', el('span', '', 'Tilt'), tilt, tiltValue.node),
-            levelKey,
+            el('h3', 'fs-sub', 'Perspective'),
+            el('div', 'fs-pair', bendKey, unbend),
             el('h3', 'fs-sub', 'Turn and flip'),
             moves,
+            el('label', 'fs-sub fs-switch', 'Border', bordered),
+            borderBody,
             facts,
             el('h3', 'fs-sub', 'Finish'),
             finish.node,
-            button('Start over', handling.startOver, 'fs-btn fs-over'),
         ),
     };
 
-    // below the part that scrolls, so it stays at the foot
+    // below the part that scrolls, so they stay at the foot
     menus.filter.append(credit);
+    menus.body.append(
+        button('Start over', handling.startOver, 'fs-btn fs-over'),
+    );
 
     const inner = el(
         'div',
@@ -472,7 +607,10 @@ export function buildPanel(
         },
         hold: (part) => {
             node.inert = !part;
-            if (part !== 'body') setLevelling(false);
+            if (part !== 'body') {
+                setLevelling(false);
+                setBending(false);
+            }
             if (part !== 'shutter') setDrawing(false);
             if (!part) return;
             for (const [name, menu] of Object.entries(menus))
@@ -480,6 +618,14 @@ export function buildPanel(
         },
         frame: (frame) => {
             shape.press(frame.shape);
+            paired.checked = frame.pages === 2;
+            const { border } = frame;
+            bordered.checked = border.on;
+            borderBody.hidden = !border.on;
+            borderShape.press(border.shape);
+            borderSize.show(border.size);
+            borderInk.press(border.ink);
+            unbend.hidden = !isTipped(frame.tip);
             tilt.value = String(frame.tilt);
             tiltValue.show(`${frame.tilt.toFixed(1).replace('-', '−')}°`);
         },

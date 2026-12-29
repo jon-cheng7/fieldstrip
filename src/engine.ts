@@ -1,10 +1,12 @@
 // The engine: develops the photo on the graphics card, at whatever size and place is on show
 
 import source from './develop.glsl?raw';
+import { bendOf } from './bend.ts';
+import { BARE, inkOf, matOf } from './border.ts';
 import { CRYSTAL, PATCH, TONE_STEPS } from './grain.ts';
 import { depthOf, reliefOf } from './clarity.ts';
 import { SIDE, tableOf, type Film } from './films.ts';
-import { framed, type Frame, type Size } from './frame.ts';
+import { framed, photoBox, type Frame, type Size } from './frame.ts';
 import {
     floorOf,
     gather,
@@ -35,6 +37,8 @@ export interface View {
     /** the size to draw at */
     width: number;
     height: number;
+    /** leaves off the border, to see the photo under it */
+    bare?: boolean;
 }
 
 export interface Subject {
@@ -58,13 +62,14 @@ export interface Engine {
         only: Swatch | null,
     ): void;
     /** the framed picture `long` pixels on its long side, a piece at a time; `onPart` hears 0-1 */
+    /** a canvas for each page, left to right */
     print(
         subject: Subject,
         frame: Frame,
         look: Look,
         long: number,
         onPart: (done: number) => void,
-    ): Promise<HTMLCanvasElement>;
+    ): Promise<HTMLCanvasElement[]>;
     /** hands over the grain once it has grown */
     load(grain: Uint8Array<ArrayBuffer>): void;
 }
@@ -96,6 +101,8 @@ interface Held {
 
 type Settings = Record<string, number | [number, number]>;
 
+/** the biggest drawing held between passes, in pixels a side */
+const MOST_HELD = 8192;
 /** pieces this big, in pixels, when saving */
 const PIECE = 2048;
 
@@ -178,6 +185,14 @@ export function buildEngine(
     let relief: { texture: WebGLTexture; image: Subject['full'] | null };
     let veil: typeof relief;
     let hasGrain = false;
+    /** the photo with its colours done, for the effects that move it */
+    let heldColours: {
+        texture: WebGLTexture;
+        target: WebGLFramebuffer;
+        as: string;
+    };
+    /** half floats keep smooth skies smooth, where they can be drawn to */
+    let deep = false;
 
     const place = (name: string): WebGLUniformLocation | null => {
         if (!places.has(name))
@@ -231,6 +246,14 @@ export function buildEngine(
         heldFilm = null;
         relief = { texture: gl.createTexture(), image: null };
         veil = { texture: gl.createTexture(), image: null };
+        heldColours = {
+            texture: gl.createTexture(),
+            target: gl.createFramebuffer(),
+            as: '',
+        };
+        deep =
+            gl.getExtension('EXT_color_buffer_float') !== null ||
+            gl.getExtension('EXT_color_buffer_half_float') !== null;
         hasGrain = false;
 
         for (const texture of [
@@ -240,6 +263,7 @@ export function buildEngine(
             light.texture,
             relief.texture,
             veil.texture,
+            heldColours.texture,
         ]) {
             flat(0, texture);
             for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
@@ -253,6 +277,7 @@ export function buildEngine(
         gl.uniform1i(place('uFilm'), 4);
         gl.uniform1i(place('uRelief'), 5);
         gl.uniform1i(place('uVeil'), 6);
+        gl.uniform1i(place('uHeld'), 7);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         sowGrain();
     }
@@ -458,6 +483,97 @@ export function buildEngine(
         heldFilm = film;
     }
 
+    const put = (settings: Settings): void => {
+        for (const [name, value] of Object.entries(settings))
+            if (typeof value === 'number') gl.uniform1f(place(name), value);
+            else gl.uniform2f(place(name), ...value);
+    };
+
+    /** draws the colours alone, as far round the view as anything moves. Every other setting must be in place */
+    function holdColours(
+        subject: Subject,
+        frame: Frame,
+        view: View,
+        reach: [number, number],
+        lodAt: (scale: number) => number,
+    ): void {
+        const picture = framed(subject, frame);
+        const all = photoBox(subject, frame);
+        // zoomed right in, the photo's own pixels are all there is to hold
+        const scale = Math.max(1, view.scale);
+        const right = view.x + view.width * view.scale;
+        const low = view.y + view.height * view.scale;
+        const [midX, midY] = [picture.width / 2, picture.height / 2];
+        // whole pixels out from the view, so what doesn't move stays sharp, but no further than the photo goes
+        const out = (far: number, room: number): number =>
+            Math.max(0, Math.ceil(Math.min(far, room) / scale) + 4) * scale;
+        let x = view.x - out(reach[0], view.x - midX - all.left);
+        let y = view.y - out(reach[1], view.y - midY - all.top);
+        if (view.scale < 1) [x, y] = [Math.floor(x), Math.floor(y)];
+        const wide = right + out(reach[0], all.right + midX - right) - x;
+        const high = low + out(reach[1], all.bottom + midY - low) - y;
+        const most = Math.min(
+            MOST_HELD,
+            gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
+        );
+        const step = Math.max(scale, wide / most, high / most);
+        const width = Math.min(most, Math.ceil(wide / step));
+        const height = Math.min(most, Math.ceil(high / step));
+
+        flat(7, heldColours.texture);
+        const as = `${width} ${height}`;
+        if (heldColours.as !== as)
+            gl.texImage2D(
+                gl.TEXTURE_2D,
+                0,
+                deep ? gl.RGBA16F : gl.RGBA8,
+                width,
+                height,
+                0,
+                gl.RGBA,
+                deep ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
+                null,
+            );
+        heldColours.as = as;
+        gl.texParameteri(
+            gl.TEXTURE_2D,
+            gl.TEXTURE_MIN_FILTER,
+            gl.LINEAR_MIPMAP_LINEAR,
+        );
+        // it can't be read while it's drawn to
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        const before = gl.getParameter(
+            gl.FRAMEBUFFER_BINDING,
+        ) as WebGLFramebuffer | null;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, heldColours.target);
+        gl.framebufferTexture2D(
+            gl.FRAMEBUFFER,
+            gl.COLOR_ATTACHMENT0,
+            gl.TEXTURE_2D,
+            heldColours.texture,
+            0,
+        );
+        gl.viewport(0, 0, width, height);
+        gl.uniform1i(place('uPass'), 1);
+        put({
+            uCorner: [x, y],
+            uScale: step,
+            uHigh: 0,
+            uUp: 1,
+            uPhotoLod: lodAt(step),
+        });
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, before);
+        flat(7, heldColours.texture);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.uniform1i(place('uPass'), 2);
+        put({
+            uHeldFrom: [x, y],
+            uHeldSpan: [width * step, height * step],
+            uHeldScale: step,
+        });
+    }
+
     /** draws to whatever is bound; `up` is false when rows should run downwards */
     function develop(
         subject: Subject,
@@ -467,11 +583,24 @@ export function buildEngine(
         up: boolean,
         only: Swatch | null = null,
     ): void {
-        gl.viewport(0, 0, view.width, view.height);
         const picture = framed(subject, frame);
+        const border = view.bare ? BARE : frame.border;
+        const mat = matOf(picture, border, frame.pages);
+        gl.uniform4f(
+            place('uMat'),
+            mat.left,
+            mat.top,
+            mat.left + mat.width,
+            mat.top + mat.height,
+        );
+        gl.uniform3f(place('uMatInk'), ...inkOf(border));
         // the smaller copy will do until we need more detail than it has
+        const bend = bendOf(frame.tip, subject);
         const which =
-            view.scale < subject.width / subject.stage.width ? 'full' : 'stage';
+            view.scale <
+            (subject.width / subject.stage.width) * (bend?.most ?? 1)
+                ? 'full'
+                : 'stage';
         holdPhoto(which, subject[which]);
         holdRamp(look);
         const film = look && styleOf(look.style).film;
@@ -502,11 +631,14 @@ export function buildEngine(
         }
 
         const kind =
-            look && look.amount > 0 && (hasGrain || look.grain === 'dither')
+            look?.grainOn &&
+            look.amount > 0 &&
+            (hasGrain || look.grain === 'dither')
                 ? KINDS[look.grain]
                 : 0;
         gl.uniform1i(place('uKind'), kind);
-        const glows = look !== null && look.halation + look.mist > 0;
+        const glows =
+            look !== null && look.halationOn && look.halation + look.mist > 0;
         if (glows) {
             holdLight(subject.stage, look);
             gl.uniform3f(place('uGlowTint'), ...glowInk(look));
@@ -523,6 +655,7 @@ export function buildEngine(
         const size = (share: number): number =>
             Math.min(HALVES, Math.max(0, Math.log2((share * spread) / 0.76)));
         gl.uniformMatrix2fv(place('uTurn'), false, picture.turn);
+        if (bend) gl.uniformMatrix3fv(place('uStraight'), false, bend.to);
         const kept = look && keptOf(look, subject);
         gl.uniform3f(
             place('uStill'),
@@ -538,37 +671,55 @@ export function buildEngine(
             gl.uniform2f(place('uLeakKind'), leak.light, leak.shape);
             gl.uniform3f(place('uLeakInk'), ...leak.ink);
         }
+        const long = Math.max(picture.width, picture.height);
+        const split = look ? splitOf(look, long) : ([0, 0] as [number, number]);
+        const streak = look
+            ? streakOf(look, long)
+            : ([0, 0] as [number, number]);
+        const lodAt = (scale: number): number =>
+            Math.max(
+                0,
+                Math.log2((scale * photos[which].width) / subject.width),
+            );
         const settings: Settings = {
             uPicture: [picture.width, picture.height],
-            uVignette: look && !only ? look.vignette / 100 : 0,
+            uVignette: look?.vignetteOn && !only ? look.vignette / 100 : 0,
             uVignetteFrom: 0.9 - (look?.vignetteSize ?? 0) * 0.009,
             uVignetteSoft: 0.15 + (look?.vignetteSoft ?? 0) * 0.0085,
-            uSplit: look
-                ? splitOf(look, Math.max(picture.width, picture.height))
-                : [0, 0],
-            uStreak: look
-                ? streakOf(look, Math.max(picture.width, picture.height))
-                : [0, 0],
+            uSplit: split,
+            uStreak: streak,
             ...settingsOf(picture, subject.levels, look),
             uSize: [subject.width, subject.height],
             uFrom: picture.from,
-            uCorner: [view.x, view.y],
+            uStraightArea: bend?.area ?? 0,
             uGlow: glows ? (look.halation / 100) * 8 : 0,
             uMist: glows ? look.mist / 100 : 0,
             uGlowOwn: look?.own ? 1 : 0,
             uThreshold: glows ? floorOf(look) : 0.5,
             uGlowSizes: [size(GLOW[0]), size(GLOW[1])],
+        };
+        put(settings);
+        // the shutter's effects come after the colours
+        if (look && (look.streak || look.split))
+            holdColours(
+                subject,
+                frame,
+                view,
+                [
+                    Math.abs(streak[0]) + Math.abs(split[0]),
+                    Math.abs(streak[1]) + Math.abs(split[1]),
+                ],
+                lodAt,
+            );
+        else gl.uniform1i(place('uPass'), 0);
+        gl.viewport(0, 0, view.width, view.height);
+        put({
+            uCorner: [view.x, view.y],
             uScale: view.scale,
             uHigh: up ? view.height : 0,
             uUp: up ? -1 : 1,
-            uPhotoLod: Math.max(
-                0,
-                Math.log2((view.scale * photos[which].width) / subject.width),
-            ),
-        };
-        for (const [name, value] of Object.entries(settings))
-            if (typeof value === 'number') gl.uniform1f(place(name), value);
-            else gl.uniform2f(place(name), ...value);
+            uPhotoLod: lodAt(view.scale),
+        });
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
@@ -594,24 +745,37 @@ export function buildEngine(
             develop(subject, frame, view, look, true, only);
         },
         print: async (subject, frame, look, long, onPart) => {
-            const picture = framed(subject, frame);
-            const scale = Math.max(
-                1,
-                Math.max(picture.width, picture.height) / long,
+            const whole = matOf(
+                framed(subject, frame),
+                frame.border,
+                frame.pages,
             );
-            const paper = document.createElement('canvas');
-            paper.width = Math.max(1, Math.round(picture.width / scale));
-            paper.height = Math.max(1, Math.round(picture.height / scale));
-            const ctx = paper.getContext('2d');
-            if (!ctx) throw new Error('no paper');
-            const across = Math.ceil(paper.width / PIECE);
-            const down = Math.ceil(paper.height / PIECE);
-            for (let i = 0; i < across * down; i++) {
+            const page = whole.width / frame.pages;
+            const scale = Math.max(1, Math.max(page, whole.height) / long);
+            const wide = Math.max(1, Math.round(page / scale));
+            const high = Math.max(1, Math.round(whole.height / scale));
+            // each page starts exactly where the last one stops
+            const left =
+                whole.left + (whole.width - wide * frame.pages * scale) / 2;
+            const papers = Array.from({ length: frame.pages }, () => {
+                const paper = document.createElement('canvas');
+                paper.width = wide;
+                paper.height = high;
+                return paper;
+            });
+            const across = Math.ceil(wide / PIECE);
+            const down = Math.ceil(high / PIECE);
+            const each = across * down;
+            for (let n = 0; n < each * frame.pages; n++) {
+                const on = Math.floor(n / each);
+                const ctx = papers[on]!.getContext('2d');
+                if (!ctx) throw new Error('no paper');
+                const i = n % each;
                 if (gl.isContextLost()) throw new Error('lost the engine');
                 const x = (i % across) * PIECE;
                 const y = Math.floor(i / across) * PIECE;
-                const width = Math.min(PIECE, paper.width - x);
-                const height = Math.min(PIECE, paper.height - y);
+                const width = Math.min(PIECE, wide - x);
+                const height = Math.min(PIECE, high - y);
                 const piece = new ImageData(width, height);
 
                 const target = gl.createFramebuffer();
@@ -633,7 +797,13 @@ export function buildEngine(
                 develop(
                     subject,
                     frame,
-                    { x: x * scale, y: y * scale, scale, width, height },
+                    {
+                        x: left + (on * wide + x) * scale,
+                        y: whole.top + y * scale,
+                        scale,
+                        width,
+                        height,
+                    },
                     look,
                     false,
                 );
@@ -651,11 +821,11 @@ export function buildEngine(
                 gl.deleteRenderbuffer(store);
 
                 ctx.putImageData(piece, x, y);
-                onPart((i + 1) / (across * down));
+                onPart((n + 1) / (each * frame.pages));
                 // lets the page breathe between pieces
                 await new Promise((next) => setTimeout(next));
             }
-            return paper;
+            return papers;
         },
     };
 }
