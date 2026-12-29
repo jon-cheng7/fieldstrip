@@ -42,15 +42,27 @@ Export saves a JPEG or PNG, at full size or 2048 pixels long for sharing.
 
 ## The camera
 
-The controls live in a 3D camera at the bottom of the page. Click it and it comes apart, with a menu for each part. Close it, or press Escape, and it packs away so the photo gets the room back.
+The controls live in a 3D camera at the foot of the photo. Rest the pointer on it, or tap it, and it comes apart. Click a part and its menu comes out at the side. Drag the camera to turn it.
 
-- **Filter:** the style, its shift and its strength
+Move off it, or turn to something else, and it folds up again but leaves the menu out. Pull the grip on the menu's edge, click it, or press Escape to put the menu away too.
+
+Halation has a glow pad: a lamp in the dark. Drag round it for the glow's colour, and in or out for its size.
+
+- The glow starts as film's own: orange in colour, grey in black and white
+- **Match light source** gives every light a glow in its own colour instead. The pad goes grey, and only sets the size
+- **Strength** is how much it glows
+- **Threshold** is how bright something must be to glow at all
+- **Mist** softens the lights themselves and hazes what's round them, with or without the glow
+
+Smaller film formats glow wider.
+
+The parts are also icons along the top of the menu, for swapping between menus without opening the camera.
+
+- **Filter:** your photo in every style, and the style's shift and strength
 - **Lens:** contrast, warmth and saturation
 - **Shutter:** exposure, highlights and shadows
-- **Film:** grain
+- **Film:** grain, and halation: the glow film gives bright lights
 - **Body:** crop, level, turn and flip, the photo's details, the finish (Khaki or Silver), and starting over
-
-Drag the open camera to turn it.
 
 ## Running it
 
@@ -72,15 +84,18 @@ pnpm dev
 - `src/drop.ts`: a panel that drops from the top bar
 - `src/keys.ts`: a row of keys to choose from
 - `src/strip.ts`: the photo in every style
-- `src/camera.ts`: the camera in the dock: opening, shutting, turning and picking up its parts
+- `src/camera.ts`: the camera at the foot of the photo: opening, folding away, turning and picking up its parts
 - `src/model.ts`: the camera's shape, and where each part slides to
 - `src/finish.ts`: the colours of each finish, for the camera and the page
 - `src/raster.ts`: draws the camera in dithered pixels
 - `src/panel.ts`: the tone chart and the menu for each camera part
+- `src/grip.ts`: the grip that pulls the menu shut
 - `src/look.ts`: every setting, and where each one starts
 - `src/styles.ts`: the styles, as lists of tones and colours to edit by hand
 - `src/engine.ts`: develops the photo on the graphics card
 - `src/develop.glsl`: what the graphics card does to each pixel
+- `src/glow.ts`: the glow pad
+- `src/halation.ts`: gathers the bright light in a photo, for the glow
 - `src/grain.ts`: grows the film grain, in `src/grain.worker.ts` so the page stays smooth
 - `src/preview.ts`: the same colours without the grain, for the thumbnails and the tone chart
 - `src/photo.ts`: opens a photo and makes its smaller copies; also draws the test card

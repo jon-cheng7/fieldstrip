@@ -2,6 +2,8 @@
 
 import { button, el, pen } from './dom.ts';
 import type { FinishName } from './finish.ts';
+import { buildGlow } from './glow.ts';
+import { buildGrip, type Pull } from './grip.ts';
 import { MOST_TILT, type Frame, type Shape } from './frame.ts';
 import { icon, type IconName } from './icons.ts';
 import { keyRow } from './keys.ts';
@@ -91,7 +93,7 @@ function choice<K extends 'grain' | 'format'>(
 
 function section(
     name: string,
-    dials: Dial[],
+    dials: (keyof Look)[],
     change: Change,
     ...inside: Node[]
 ): HTMLElement {
@@ -128,11 +130,12 @@ function fileName(name: string): HTMLElement {
     return node;
 }
 
-/** `strip` holds the styles, for the filter's menu */
+/** `parts` swaps between the menus; `cards` holds the styles, for the filter's */
 export function buildPanel(
-    strip: HTMLElement,
+    parts: HTMLElement,
+    cards: HTMLElement,
     change: Change,
-    close: () => void,
+    pull: Pull,
     wear: (finish: FinishName) => void,
     handling: Handling,
 ): Panel {
@@ -170,6 +173,23 @@ export function buildPanel(
             change,
         ),
     ];
+    const glow = buildGlow(change);
+    // the lamp keeps up with the dials under it
+    const shine: Change = (part, done) => {
+        glow.show(part);
+        change(part, done);
+    };
+    const match = el('input', 'fs-tick');
+    match.type = 'checkbox';
+    match.addEventListener('change', () => shine({ own: match.checked }, true));
+    const matchRow = el('label', 'fs-check', match, 'Match light source');
+    const glows = [
+        glow,
+        { node: matchRow, sync: (look: Look) => (match.checked = look.own) },
+        slider('Strength', 'halation', 0, shine),
+        slider('Threshold', 'threshold', 0, shine),
+        slider('Mist', 'mist', 0, shine),
+    ];
     const controls: Record<Exclude<PartName, 'body'>, Control[]> = {
         filter: [
             slider('Shift', 'shift', -100, change),
@@ -190,6 +210,7 @@ export function buildPanel(
             slider('Amount', 'amount', 0, change),
             slider('Size', 'size', 0, change),
             ...filmOnly,
+            ...glows,
         ],
     };
     const nodes = (part: keyof typeof controls): Node[] =>
@@ -247,7 +268,7 @@ export function buildPanel(
     const levelKey = button(
         'Draw along the horizon',
         () => setLevelling(levelKey.getAttribute('aria-pressed') !== 'true'),
-        'fs-btn fs-key fs-horizon',
+        'fs-btn fs-key fs-wide',
     );
     const finish = keyRow<FinishName>(
         'Finish',
@@ -263,7 +284,7 @@ export function buildPanel(
             'Filter',
             ['shift', 'strength'],
             change,
-            strip,
+            cards,
             styleBody,
         ),
         lens: section(
@@ -280,9 +301,22 @@ export function buildPanel(
         ),
         film: section(
             'Film',
-            ['amount', 'size', 'roughness', 'colour'],
+            [
+                'amount',
+                'size',
+                'roughness',
+                'colour',
+                'halation',
+                'own',
+                'hue',
+                'spread',
+                'threshold',
+                'mist',
+            ],
             change,
-            ...nodes('film'),
+            ...nodes('film').slice(0, -glows.length),
+            el('h3', 'fs-sub', 'Halation'),
+            ...glows.map((c) => c.node),
         ),
         body: section(
             'Body',
@@ -302,17 +336,14 @@ export function buildPanel(
         ),
     };
 
-    const node = el(
-        'aside',
-        'fs-panel',
-        el(
-            'div',
-            'fs-inner',
-            canvas,
-            ...Object.values(menus),
-            button('Close the camera', close, 'fs-btn fs-shut'),
-        ),
+    const inner = el(
+        'div',
+        'fs-inner',
+        parts,
+        canvas,
+        el('div', 'fs-menus', ...Object.values(menus)),
     );
+    const node = el('aside', 'fs-panel', buildGrip(inner, pull), inner);
     node.setAttribute('aria-label', 'Controls');
 
     return {

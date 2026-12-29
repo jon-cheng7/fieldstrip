@@ -1,4 +1,4 @@
-// The strip: your photo in every style, one tap each
+// The styles: your photo in every one, side by side
 
 import { el, pen } from './dom.ts';
 import { framed, type Frame } from './frame.ts';
@@ -31,10 +31,7 @@ export interface Strip {
     draw(photo: Photo, look: Look, frame: Frame): void;
 }
 
-export function buildStrip(
-    pick: (style: string) => void,
-    className: string,
-): Strip {
+export function buildStrip(pick: (style: string) => void): Strip {
     const cards = STYLES.map((style) => {
         const canvas = el('canvas');
         const was = el('canvas', 'fs-was');
@@ -60,7 +57,7 @@ export function buildStrip(
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
     let drawn: { photo: Photo; as: string } | null = null;
 
-    const node = el('nav', className, ...cards.map((card) => card.node));
+    const node = el('nav', 'fs-cards', ...cards.map((card) => card.node));
     node.setAttribute('aria-label', 'Styles');
 
     return {

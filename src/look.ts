@@ -22,6 +22,18 @@ export interface Look {
     colour: number;
     /** smaller film is enlarged more, so its grain is bigger */
     format: Format;
+    /** how strong the glow round bright lights is */
+    halation: number;
+    /** each light glows in its own colour, not in `hue` */
+    own: boolean;
+    /** the glow's colour, 0-359 round the wheel */
+    hue: number;
+    /** the glow's size */
+    spread: number;
+    /** how bright something must be to glow */
+    threshold: number;
+    /** softens the lights themselves, and hazes what's round them */
+    mist: number;
 }
 
 /** the settings that are plain numbers */
@@ -45,4 +57,10 @@ export const START: Look = {
     roughness: 40,
     colour: 30,
     format: '35mm',
+    halation: 0,
+    own: false,
+    hue: 24,
+    spread: 50,
+    threshold: 50,
+    mist: 0,
 };

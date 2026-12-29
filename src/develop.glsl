@@ -1,5 +1,5 @@
 #version 300 es
-// Develops one pixel: light, then the style's colours, then grain.
+// Develops one pixel: light, then the style's colours, then the glow round bright lights, then grain.
 // The light and colour steps match paint() in preview.ts, which does the thumbnails
 
 precision highp float;
@@ -9,6 +9,7 @@ precision highp sampler2DArray;
 uniform sampler2D uPhoto;
 uniform sampler2D uRamp;
 uniform sampler2DArray uGrain;
+uniform highp sampler2D uLight;
 
 // the photo's size, and where each pixel of the framed picture lies in it
 uniform vec2 uSize;
@@ -47,6 +48,15 @@ uniform float uStray;
 uniform float uTexels;
 uniform float uCrystal;
 uniform float uCell;
+
+// how strong the glow is, its colour, and which sizes of the light make its near and far parts
+uniform float uGlow;
+uniform vec3 uGlowTint;
+uniform vec2 uGlowSizes;
+// 1 when every light glows in its own colour
+uniform float uGlowOwn;
+uniform float uThreshold;
+uniform float uMist;
 
 out vec4 colour;
 
@@ -99,6 +109,39 @@ float stray(float tone, vec2 at, uint seed) {
     return d;
 }
 
+// bright light in real amounts, as gather() in halation.ts has it
+vec3 bright(vec3 c) {
+    vec3 real = pow(c, vec3(2.2));
+    float all = max(dot(real, vec3(0.6, 0.35, 0.05)), real.r * 0.9);
+    if (uGlowOwn > 0.5) all = max(all, max(real.g, real.b) * 0.9);
+    float over = max(0.0, (all - uThreshold) / (1.0 - uThreshold));
+    float light = over * over * over;
+    return uGlowOwn > 0.5 ? light * real / max(max(real.r, max(real.g, real.b)), 0.0001) : vec3(light);
+}
+
+// one size of the light, smoothed so its pixels never show
+vec3 lightAt(vec2 at, float size) {
+    vec2 wide = vec2(textureSize(uLight, int(size)));
+    vec2 p = at * wide - 0.5;
+    vec2 f = fract(p);
+    p -= f;
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    vec2 w3 = f * f * f / 6.0;
+    vec2 near = w0 + w1;
+    vec2 far = 1.0 - near;
+    vec2 a = (p - 0.5 + w1 / near) / wide;
+    vec2 b = (p + 1.5 + w3 / far) / wide;
+    vec3 all = near.y * (near.x * textureLod(uLight, a, size).rgb + far.x * textureLod(uLight, vec2(b.x, a.y), size).rgb)
+        + far.y * (near.x * textureLod(uLight, vec2(a.x, b.y), size).rgb + far.x * textureLod(uLight, b, size).rgb);
+    return uGlowOwn > 0.5 ? all : all.rrr;
+}
+
+vec3 softLight(vec2 at, float size) {
+    float below = min(floor(size), 6.0);
+    return mix(lightAt(at, below), lightAt(at, below + 1.0), size - below);
+}
+
 float bayer(ivec2 p) {
     int x = p.x ^ p.y;
     int v = 0;
@@ -121,6 +164,8 @@ void main() {
     if (uKind == 1)
         from += vec2(stray(0.5, speck, 11u), stray(0.5, speck, 12u)) * uCrystal * 2.5 * uAmount;
     vec3 c = textureLod(uPhoto, (uFrom + uTurn * from) / uSize, uPhotoLod).rgb;
+    bool glows = uGlow + uMist > 0.0;
+    vec3 own = glows ? bright(c) : vec3(0.0);
 
     c *= uGain * vec3(1.0 + uWarm, 1.0, 1.0 - uWarm);
     float was = clamp(luma(c), 0.0, 1.0);
@@ -135,6 +180,22 @@ void main() {
     vec3 ink = textureLod(uRamp, vec2((place * 255.0 + 0.5) / 256.0, 0.5), 0.0).rgb;
     float red = clamp((c.r - max(c.g, c.b)) * 3.0, 0.0, 1.0) * uKeepReds;
     c = mix(c, ink, (1.0 - max(uKeep, red)) * uStrength);
+
+    if (glows) {
+        vec2 spot = lies / uSize;
+        vec3 near = softLight(spot, uGlowSizes.x);
+        vec3 far = softLight(spot, uGlowSizes.y);
+        float gain = pow(uGain, 2.2);
+        // only what spills past the light itself, so a bright sky isn't tinted all over
+        vec3 spill = max(vec3(0.0), 0.6 * near + 0.4 * far - own);
+        vec3 lit = pow(c, vec3(2.2));
+        lit += (1.0 - lit) * uGlowTint * (1.0 - exp(-spill * uGlow * gain));
+        // mist scatters the light itself too, and is paler than the glow
+        lit *= 1.0 - 0.2 * uMist * own;
+        vec3 veil = 1.0 - exp(-(0.4 * near + 0.6 * far) * uMist * 3.0 * gain);
+        lit += (1.0 - lit) * veil * mix(vec3(1.0), uGlowTint, 0.3);
+        c = pow(lit, vec3(1.0 / 2.2));
+    }
 
     if (uKind == 1) {
         // one layer shared, and one for each colour; blue is the coarsest

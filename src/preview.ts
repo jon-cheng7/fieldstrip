@@ -1,4 +1,4 @@
-// Paints a look onto a small copy of the photo, without its grain, for the thumbnails and the tone chart.
+// Paints a look onto a small copy of the photo, without its grain or glow, for the thumbnails and the tone chart.
 // The colours match develop.glsl, which paints the photo itself
 
 import type { Look } from './look.ts';

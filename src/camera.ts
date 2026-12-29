@@ -1,4 +1,5 @@
-// The camera in the dock. Shut, it waits in the corner; open, it comes apart and each part is a menu
+// The camera, at the foot of the photo. It comes apart when you point at it, and each part opens a menu; it folds
+// up whenever you turn to something else, and the menu stays
 
 import { button, el, pen } from './dom.ts';
 import { FINISHES, type FinishName } from './finish.ts';
@@ -9,8 +10,17 @@ import { drawCamera, type Drawn } from './raster.ts';
 
 /** css pixels to each of the camera's own */
 const CHUNK = 2;
-const OPENING = 750;
+const OPENING = 550;
+/** how long the pointer rests on the folded camera, or is gone from the open one, before it moves, in ms */
+const RESTS = 60;
+const LEAVES = 200;
+/** longer when it was the camera that moved, not the pointer */
+const LINGERS = 2500;
+/** a hand this still, in css pixels, hasn't moved */
+const STILL = 6;
 const LABEL_GAP = 82;
+/** an icon's size, in css pixels; small, so it's drawn finer than the camera */
+const ICON = { width: 46, height: 40 };
 const TURN = { yaw: 1.05, tilt: 0.16 };
 
 const LABELS: [PartName, string][] = [
@@ -22,9 +32,13 @@ const LABELS: [PartName, string][] = [
 ];
 
 export interface Camera {
-    /** the strip of styles goes inside, and gives way when the camera opens */
     node: HTMLElement;
+    /** the parts again, small, for the top of the menu */
+    icons: HTMLElement;
     close(): void;
+    /** holds its menu this far open, 0-1, until it's let go */
+    pull(openness: number): void;
+    letGo(shut: boolean): void;
     sync(look: Look): void;
     wear(finish: FinishName): void;
 }
@@ -34,13 +48,15 @@ const clamp = (v: number, low: number, high: number): number =>
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const ease = (t: number): number =>
     t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+/** `ease` backwards */
+const uneased = (v: number): number =>
+    v < 0.5 ? Math.cbrt(v / 4) : 1 - Math.cbrt(2 - 2 * v) / 2;
 
 /**
  * `onHold` hears which part is in hand, or null once the camera shuts.
- * `onMove` hears how open it is, 0-1, on every frame that changes it
+ * `onMove` hears how open its menu is, 0-1, on every frame that changes it
  */
 export function buildCamera(
-    strip: HTMLElement,
     onHold: (part: PartName | null) => void,
     onMove: (openness: number) => void,
 ): Camera {
@@ -54,17 +70,38 @@ export function buildCamera(
         node: button(text, () => hold(part), 'fs-tag'),
     }));
     const tagRow = el('div', 'fs-tags', ...tags.map((tag) => tag.node));
-    const node = el('section', 'fs-dock', strip, canvas, tagRow, opener);
+    const icons = LABELS.map(([part, text]) => {
+        const picture = el('canvas');
+        picture.width = ICON.width;
+        picture.height = ICON.height;
+        // swaps the menu and leaves the camera folded
+        const key = button('', () => pick(part), 'fs-part');
+        key.append(picture, text);
+        return { part, node: key, ctx: pen(picture) };
+    });
+    const iconRow = el('div', 'fs-parts', ...icons.map((i) => i.node));
+    iconRow.setAttribute('role', 'group');
+    iconRow.setAttribute('aria-label', 'Parts of the camera');
+    const node = el('section', 'fs-dock', canvas, tagRow, opener);
     node.setAttribute('aria-label', 'Camera');
 
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    /** its menu is out */
     let open = false;
+    /** it's the thing you're using now, so it's apart */
+    let minded = false;
+    let waiting = 0;
+    /** opening the menu slid the camera out from under the pointer */
+    let slipped = false;
+    let slippedAt = { x: 0, y: 0 };
+    /** just folded by hand, so the pointer still over it doesn't count until it has left */
+    let dismissed = false;
     let held: PartName = 'filter';
     /** 0-1, even over time; easing comes after */
     let opened = 0;
-    /** a small stir when the pointer is over the shut camera */
-    let peek = 0;
-    let peeking = false;
+    /** a hand is on the menu's grip */
+    let pulled = false;
+    let apart = 0;
     const lifts = PARTS.map(() => 0);
     const turn = { ...TURN };
     let bands: Vec[] = [];
@@ -84,10 +121,13 @@ export function buildCamera(
         const gone = Math.max(0, Math.min(50, now - last));
         last = now;
         const before = opened;
-        const goal = open ? 1 : 0;
+        const goal = pulled ? opened : open ? 1 : 0;
         const stride = calm.matches ? 1 : gone / OPENING;
         opened = clamp(goal, opened - stride, opened + stride);
-        let moving = opened !== goal;
+        const spread = minded ? 1 : 0;
+        const beforeApart = apart;
+        apart = clamp(spread, apart - stride, apart + stride);
+        let moving = opened !== goal || apart !== spread;
 
         const settle = calm.matches ? 1 : 1 - Math.exp(-gone / 70);
         const near = (from: number, to: number): number => {
@@ -95,17 +135,22 @@ export function buildCamera(
             moving = true;
             return from + (to - from) * settle;
         };
-        peek = near(peek, peeking && !open ? 0.16 : 0);
         PARTS.forEach((part, i) => {
-            const up = open && part.name === held && part.name !== 'body';
+            const up =
+                minded && open && part.name === held && part.name !== 'body';
             lifts[i] = near(lifts[i]!, up ? 0.22 : 0);
         });
-        if (!open) {
+        if (!minded) {
             turn.yaw = near(turn.yaw, TURN.yaw);
             turn.tilt = near(turn.tilt, TURN.tilt);
         }
 
-        if (opened !== before) onMove(ease(opened));
+        if (opened !== before) {
+            onMove(ease(opened));
+            if (opened === 1 && slipped) mindSoon(false, LINGERS);
+        }
+        if (apart !== beforeApart)
+            node.style.setProperty('--fs-apart', ease(apart).toFixed(4));
         draw();
         if (moving) due = requestAnimationFrame(frame);
     }
@@ -117,7 +162,7 @@ export function buildCamera(
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
 
-        const t = ease(opened);
+        const t = ease(apart);
         const corner = {
             wide: opener.offsetWidth / CHUNK,
             high: opener.offsetHeight / CHUNK,
@@ -130,16 +175,20 @@ export function buildCamera(
             width,
             height,
             {
-                apart: Math.max(t, peek),
+                apart: t,
                 yaw: mix(turn.yaw - 0.45, turn.yaw, t),
                 tilt: mix(turn.tilt + 0.14, turn.tilt, t),
-                x: mix(width - corner.wide / 2, width / 2, t),
+                x: mix(
+                    opener.offsetLeft / CHUNK + corner.wide / 2,
+                    width / 2,
+                    t,
+                ),
                 y: mix(height - corner.high / 2, (head + height - foot) / 2, t),
-                wide: mix(corner.wide - 10, width - 24, t),
-                high: mix(corner.high - 12, height - head - foot, t),
+                wide: mix(corner.wide - 6, width - 24, t),
+                high: mix(corner.high - 6, height - head - foot, t),
             },
             lifts,
-            open ? held : null,
+            minded && open ? held : null,
             bands,
             finish,
         );
@@ -159,35 +208,89 @@ export function buildCamera(
         }
     }
 
-    function hold(part: PartName): void {
-        const opening = !open;
-        const focused = document.activeElement === opener;
-        open = true;
+    function drawIcons(): void {
+        const { width, height } = ICON;
+        const pose = {
+            apart: 0,
+            yaw: 0.72,
+            tilt: 0.2,
+            x: width / 2,
+            y: height / 2,
+            wide: width - 2,
+            high: height - 2,
+        };
+        const level = PARTS.map(() => 0);
+        for (const { part, ctx: small } of icons)
+            small.putImageData(
+                drawCamera(
+                    width,
+                    height,
+                    pose,
+                    level,
+                    null,
+                    bands,
+                    finish,
+                    part,
+                ).image,
+                0,
+                0,
+            );
+    }
+
+    /** puts a part in hand, and shows its menu */
+    function pick(part: PartName): void {
         held = part;
         show();
         onHold(part);
+        wake();
+    }
+
+    function hold(part: PartName): void {
+        const opening = !minded;
+        const focused = opener.matches(':focus-visible');
+        clearTimeout(waiting);
+        open = minded = true;
+        slipped = false;
+        pick(part);
         if (opening && focused)
             tags.find((tag) => tag.part === part)?.node.focus();
         wake();
     }
 
     function close(): void {
-        if (!open) return;
-        open = false;
-        peeking = false;
+        dismissed = true;
+        if (!open) {
+            mind(false);
+            return;
+        }
+        clearTimeout(waiting);
+        open = minded = false;
         show();
         onHold(null);
         opener.focus({ preventScroll: true });
         wake();
     }
 
+    /** comes apart for you, or folds away and leaves its menu */
+    function mind(on: boolean): void {
+        clearTimeout(waiting);
+        if (minded === on) return;
+        minded = on;
+        show();
+        wake();
+    }
+
+    function mindSoon(on: boolean, wait = on ? RESTS : LEAVES): void {
+        clearTimeout(waiting);
+        waiting = window.setTimeout(() => mind(on), wait);
+    }
+
     function show(): void {
-        node.classList.toggle('fs-open', open);
-        opener.inert = open;
-        opener.setAttribute('aria-expanded', String(open));
-        strip.inert = open;
-        tagRow.inert = !open;
-        for (const tag of tags)
+        node.classList.toggle('fs-open', minded);
+        opener.inert = minded;
+        opener.setAttribute('aria-expanded', String(minded));
+        tagRow.inert = !minded;
+        for (const tag of [...tags, ...icons])
             tag.node.setAttribute(
                 'aria-pressed',
                 String(open && tag.part === held),
@@ -198,10 +301,44 @@ export function buildCamera(
         ['pointerenter', true],
         ['pointerleave', false],
     ] as const)
-        opener.addEventListener(name, () => {
-            peeking = on;
-            wake();
+        opener.addEventListener(name, (e) => {
+            if (!on) dismissed = false;
+            if (e.pointerType !== 'mouse' || dismissed) return;
+            if (minded) return;
+            if (on) mindSoon(true);
+            else clearTimeout(waiting);
         });
+    // only once it rests there, so passing over it doesn't set it off
+    opener.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'mouse' && !minded && !dismissed) mindSoon(true);
+    });
+    node.addEventListener('pointerenter', () => {
+        slipped = dismissed = false;
+        if (minded) clearTimeout(waiting);
+    });
+    node.addEventListener('pointerleave', (e) => {
+        dismissed = false;
+        if (!minded || grab || e.pointerType !== 'mouse') return;
+        if (open && opened < 1) {
+            slipped = true;
+            slippedAt = { x: e.clientX, y: e.clientY };
+        } else mindSoon(false);
+    });
+    // once the hand itself moves away, there's no need to linger
+    window.addEventListener('pointermove', (e) => {
+        if (!slipped || !minded || node.contains(e.target as Node)) return;
+        const { x, y } = slippedAt;
+        if (Math.hypot(e.clientX - x, e.clientY - y) <= STILL) return;
+        slipped = false;
+        mindSoon(false);
+    });
+    // using anything else folds it at once
+    const elsewhere = (e: Event): void => {
+        if (minded && !node.contains(e.target as Node)) mind(false);
+    };
+    window.addEventListener('pointerdown', elsewhere);
+    window.addEventListener('wheel', elsewhere, { passive: true });
+    window.addEventListener('focusin', elsewhere);
 
     // click a part to hold it, drag to turn the whole thing
     let grab: { x: number; y: number; yaw: number; tilt: number } | null = null;
@@ -209,7 +346,7 @@ export function buildCamera(
     const under = (e: PointerEvent): PartName | null =>
         drawn?.partAt(e.offsetX / CHUNK, e.offsetY / CHUNK) ?? null;
     canvas.addEventListener('pointerdown', (e) => {
-        if (!open || e.button !== 0) return;
+        if (!minded || e.button !== 0) return;
         grab = { x: e.clientX, y: e.clientY, ...turn };
         dragged = false;
         canvas.setPointerCapture(e.pointerId);
@@ -229,9 +366,21 @@ export function buildCamera(
         wake();
     });
     canvas.addEventListener('pointerup', (e) => {
-        const part = grab && !dragged ? under(e) : null;
+        if (!grab) return;
+        const part = dragged ? null : under(e);
+        const box = canvas.getBoundingClientRect();
+        const outside =
+            e.clientX < box.left ||
+            e.clientX > box.right ||
+            e.clientY < box.top;
         grab = null;
         if (part) hold(part);
+        // a click beside it puts it away, and a drag may end somewhere else
+        else if (!dragged && apart < 1) hold(held);
+        else if (!dragged) {
+            dismissed = true;
+            mind(false);
+        } else if (outside) mindSoon(false);
     });
     canvas.addEventListener('pointercancel', () => (grab = null));
 
@@ -242,9 +391,21 @@ export function buildCamera(
 
     return {
         node,
+        icons: iconRow,
         close,
+        pull: (openness) => {
+            pulled = true;
+            opened = uneased(openness);
+            onMove(openness);
+        },
+        letGo: (shut) => {
+            pulled = false;
+            if (shut) close();
+            wake();
+        },
         wear: (name) => {
             finish = FINISHES[name];
+            drawIcons();
             wake();
         },
         sync: (look) => {
@@ -252,6 +413,7 @@ export function buildCamera(
                 const rgb = toneColour(look, i / (BANDS - 1)).match(/\d+/g);
                 return (rgb ?? [0, 0, 0]).map(Number) as Vec;
             });
+            drawIcons();
             wake();
         },
     };

@@ -56,7 +56,7 @@ function shades(colour: Vec, ink: Vec): Vec[] {
     ];
 }
 
-/** `lifts` raises parts out of line, in the order of PARTS */
+/** `lifts` raises parts out of line, in the order of PARTS; `only` draws one part by itself */
 export function drawCamera(
     width: number,
     height: number,
@@ -65,6 +65,7 @@ export function drawCamera(
     held: PartName | null,
     bands: Vec[],
     finish: Finish,
+    only?: PartName,
 ): Drawn {
     const tints = tintsOf(finish);
     const ink = rgbOf(finish.ink);
@@ -82,6 +83,7 @@ export function drawCamera(
     // measure it first, without the lifts, so picking a part up doesn't resize it
     let [left, base, far, top] = [Infinity, Infinity, -Infinity, -Infinity];
     PARTS.forEach((part, i) => {
+        if (only && part.name !== only) return;
         for (const { points } of part.pieces)
             for (let p = 0; p < points.length; p += 3) {
                 const at: Vec = [
@@ -115,6 +117,7 @@ export function drawCamera(
     const sz = [0, 0, 0];
     let pieces = 0;
     PARTS.forEach((part, i) => {
+        if (only && part.name !== only) return;
         for (const { tint, points } of part.pieces) {
             const mine =
                 held === part.name && (tint === 'metal' || tint === 'trim');

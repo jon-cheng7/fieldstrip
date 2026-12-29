@@ -37,20 +37,20 @@ body {
     -webkit-tap-highlight-color: transparent;
 }
 
-/* --fs-open runs 0 to 1 as the camera comes apart, and the layout follows it */
+/* --fs-open runs 0 to 1 as the panel comes out, and the layout follows it */
 #app {
     --fs-open: 0;
-    --fs-low: 112px;
+    /* the folded camera's height */
+    --fs-low: 80px;
     --fs-tall: clamp(190px, 32dvh, 280px);
     display: grid;
-    grid-template:
-        48px minmax(0, 1fr) calc(
-            var(--fs-low) + (var(--fs-tall) - var(--fs-low)) * var(--fs-open)
-        )
-        / minmax(0, 1fr) calc(312px * var(--fs-open));
-    grid-template-areas: 'bar bar' 'stage panel' 'dock panel';
+    grid-template: 48px minmax(0, 1fr) / minmax(0, 1fr) calc(
+            312px * var(--fs-open)
+        );
+    grid-template-areas: 'bar bar' 'stage panel';
     height: 100dvh;
-    overflow: hidden;
+    /* not hidden, which still lets a focused slider drag the page sideways */
+    overflow: clip;
 }
 
 :focus-visible {
@@ -271,7 +271,7 @@ body {
     min-height: 0;
     overflow: hidden;
     /* room all round to grab the photo from, and for the tools */
-    padding: 34px 34px 34px 100px;
+    padding: 34px 34px calc(var(--fs-low) + 8px) 100px;
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -505,7 +505,7 @@ body {
 
 .fs-note {
     position: absolute;
-    bottom: 24px;
+    bottom: calc(var(--fs-low) + 16px);
     max-width: calc(100% - 32px);
     padding: 10px 14px;
     background: var(--fs-accent);
@@ -522,57 +522,36 @@ body {
     box-shadow: inset 0 0 0 6px var(--fs-accent);
 }
 
-/* dock: the styles and the shut camera, or the camera in parts */
+/* dock: the shut camera, or the camera in parts */
 
 .fs-dock {
-    grid-area: dock;
+    /* 0 folded, 1 apart */
+    --fs-apart: 0;
+    grid-area: stage;
     position: relative;
-    min-width: 0;
-    background:
-        linear-gradient(
-                color-mix(in srgb, var(--fs-bar-text), transparent 92%) 1px,
-                transparent 1px
-            )
-            0 0 / 24px 24px,
-        linear-gradient(
-                90deg,
-                color-mix(in srgb, var(--fs-bar-text), transparent 92%) 1px,
-                transparent 1px
-            )
-            0 0 / 24px 24px,
-        var(--fs-bar);
-}
-
-.fs-strip {
-    display: flex;
-    gap: 8px;
+    z-index: 1;
+    align-self: end;
+    justify-self: center;
+    /* just the camera's own width when apart, or room for the labels if that's more */
+    width: min(100%, max(380px, var(--fs-tall) * 3.44 - 172px));
     height: var(--fs-low);
-    margin-right: 168px;
-    overflow-x: auto;
-    padding: 8px;
-    opacity: calc(1 - var(--fs-open) * 3);
-    scrollbar-width: thin;
-    scrollbar-color: var(--fs-mid) transparent;
-}
-
-.fs-open .fs-strip {
+    /* the photo's margin either side of the camera is still for grabbing */
     pointer-events: none;
 }
 
-.fs-shelf {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    height: auto;
-    margin: 0 0 8px;
-    padding: 0;
-    opacity: 1;
+/* a shadow over the foot of the photo, so the parts stand out */
+.fs-dock::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: auto 0 0;
+    height: var(--fs-tall);
+    background: linear-gradient(transparent, var(--fs-stage) 75%);
+    mask-image: linear-gradient(90deg, transparent, #000 20% 80%, transparent);
+    opacity: var(--fs-apart);
 }
 
-.fs-shelf .fs-card canvas {
-    height: 52px;
-}
-
-/* always as tall as the open dock, so the camera can grow over the stage's edge */
+/* always as tall as the camera needs when apart */
 .fs-camera {
     position: absolute;
     left: 0;
@@ -590,17 +569,14 @@ body {
 
 .fs-opener {
     position: absolute;
-    right: 0;
+    left: calc(50% - 64px);
     bottom: 0;
-    width: 168px;
+    width: 128px;
     height: var(--fs-low);
     border: 0;
     background: none;
     cursor: pointer;
-}
-
-.fs-open .fs-opener {
-    visibility: hidden;
+    pointer-events: auto;
 }
 
 .fs-opener:focus-visible {
@@ -611,7 +587,7 @@ body {
     position: absolute;
     inset: auto 0 0;
     height: var(--fs-tall);
-    opacity: calc(var(--fs-open) * 3 - 2);
+    opacity: calc(var(--fs-apart) * 3 - 2);
     pointer-events: none;
 }
 
@@ -663,52 +639,58 @@ body {
     outline-offset: 0;
 }
 
+.fs-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
 .fs-card {
     position: relative;
-    flex: 0 0 116px;
-    padding: 4px;
+    padding: 0;
     border: 0;
-    background: var(--fs-ink);
-    clip-path: var(--fs-notch);
-    color: var(--fs-pale);
+    background: none;
+    color: var(--fs-ink);
     font: 500 12px/1 var(--fs-text);
+    text-align: left;
     cursor: pointer;
 }
 
 .fs-card canvas {
     display: block;
     width: 100%;
-    height: 68px;
+    height: 58px;
+    border: 2px solid transparent;
     object-fit: cover;
 }
 
 .fs-card .fs-was {
     position: absolute;
-    top: 4px;
-    left: 4px;
-    width: calc(100% - 8px);
+    top: 0;
+    left: 0;
     opacity: 0;
 }
 
 .fs-card span {
     display: block;
-    padding: 7px 0 4px;
+    padding: 6px 0 2px;
 }
 
-.fs-card:hover {
-    background: var(--fs-bar);
-    color: var(--fs-bar-text);
+.fs-card:hover canvas {
+    border-color: var(--fs-mid);
 }
 
 .fs-card[aria-pressed='true'] {
-    background: var(--fs-accent);
-    color: var(--fs-on-accent);
     font-weight: 700;
 }
 
+.fs-card[aria-pressed='true'] canvas {
+    border-color: var(--fs-accent);
+}
+
 .fs-card:focus-visible {
-    outline-color: var(--fs-white);
-    outline-offset: -4px;
+    outline-offset: 1px;
 }
 
 /* panel */
@@ -717,20 +699,107 @@ body {
     grid-area: panel;
     min-width: 0;
     min-height: 0;
-    overflow: hidden auto;
+    position: relative;
     background: var(--fs-pale);
-    scrollbar-width: thin;
-    scrollbar-color: var(--fs-mid) transparent;
 }
 
 /* a fixed width, so nothing reflows while the panel slides out */
 .fs-inner {
+    display: flex;
+    flex-direction: column;
     width: 312px;
+    height: 100%;
 }
 
-.fs-shut {
-    width: calc(100% - 24px);
-    margin: 4px 12px 12px;
+.fs-inner > :not(.fs-menus) {
+    flex: none;
+}
+
+.fs-menus {
+    flex: 1;
+    min-height: 0;
+}
+
+.fs-section {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+/* both keep room for the scrollbar, so nothing shifts when one appears and Reset lines up */
+.fs-head,
+.fs-body {
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+}
+
+/* the camera's parts, one for each menu */
+.fs-parts {
+    display: flex;
+    background: var(--fs-bar);
+}
+
+.fs-part {
+    display: grid;
+    flex: 1;
+    justify-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding: 8px 0;
+    border: 0;
+    background: none;
+    color: var(--fs-bar-text);
+    font: 500 12px/1 var(--fs-text);
+    cursor: pointer;
+}
+
+.fs-part canvas {
+    width: 46px;
+    height: 40px;
+    image-rendering: pixelated;
+}
+
+.fs-part:hover {
+    background: color-mix(in srgb, var(--fs-bar-text), transparent 85%);
+}
+
+.fs-part[aria-pressed='true'] {
+    background: var(--fs-accent);
+    color: var(--fs-on-accent);
+}
+
+.fs-part:focus-visible {
+    outline-color: currentColor;
+}
+
+/* sticks out into the photo's margin */
+.fs-grip {
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    right: 100%;
+    width: 20px;
+    height: 88px;
+    padding: 0;
+    translate: 0 -50%;
+    border: 2px solid var(--fs-ink);
+    border-right: 0;
+    /* ridges, like the lens's, set in from the edges */
+    background:
+        repeating-linear-gradient(var(--fs-ink) 0 2px, transparent 2px 6px)
+            center / 8px 50px no-repeat,
+        var(--fs-pale);
+    box-shadow:
+        inset 2px 2px var(--fs-white),
+        inset 0 -4px var(--fs-mid);
+    opacity: min(1, var(--fs-open) * 5);
+    cursor: ew-resize;
+    touch-action: none;
+}
+
+.fs-grip:hover,
+.fs-grip:active {
+    background-color: var(--fs-accent);
 }
 
 .fs-sub {
@@ -777,12 +846,86 @@ body {
     outline-offset: 2px;
 }
 
-.fs-horizon {
+.fs-wide {
     width: 100%;
 }
 
 .fs-over {
     margin-top: 10px;
+}
+
+.fs-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 27px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.fs-tick {
+    appearance: none;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--fs-ink);
+    background: var(--fs-white);
+    cursor: pointer;
+}
+
+/* a pixel tick */
+.fs-tick:checked {
+    background: var(--fs-accent);
+}
+
+.fs-tick:checked::before {
+    content: '';
+    display: block;
+    width: 12px;
+    height: 12px;
+    background: var(--fs-ink);
+    clip-path: polygon(
+        8px 2px,
+        10px 2px,
+        10px 6px,
+        8px 6px,
+        8px 8px,
+        6px 8px,
+        6px 10px,
+        4px 10px,
+        4px 8px,
+        2px 8px,
+        2px 4px,
+        4px 4px,
+        4px 6px,
+        6px 6px,
+        6px 4px,
+        8px 4px
+    );
+}
+
+.fs-tick:focus-visible {
+    outline-offset: 2px;
+}
+
+/* a lamp in the dark, glowing as the photo's lights will */
+.fs-pad {
+    display: block;
+    width: 100%;
+    height: 176px;
+    margin-bottom: 8px;
+    border: 2px solid var(--fs-ink);
+    image-rendering: pixelated;
+    cursor: grab;
+    touch-action: none;
+}
+
+.fs-pad:active {
+    cursor: grabbing;
+}
+
+.fs-pad:focus-visible {
+    outline-offset: 1px;
 }
 
 .fs-name {
@@ -818,10 +961,12 @@ body {
 
 .fs-head {
     display: flex;
+    flex: none;
     align-items: center;
     justify-content: space-between;
     height: 28px;
     padding-left: 12px;
+    overflow: hidden;
     background: var(--fs-mid);
 }
 
@@ -840,12 +985,16 @@ body {
 }
 
 .fs-reset:hover {
-    background: var(--fs-bar);
-    color: var(--fs-bar-text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
 
 .fs-body {
+    flex: 1;
+    min-height: 0;
     padding: 8px 12px 12px;
+    overflow: hidden auto;
+    scrollbar-color: var(--fs-mid) transparent;
 }
 
 .fs-set {
@@ -951,27 +1100,55 @@ body {
 
 @media (max-width: 760px) {
     #app {
-        --fs-low: 92px;
+        --fs-low: 68px;
         --fs-tall: 168px;
         grid-template:
-            48px minmax(0, 1fr) calc(
-                var(--fs-low) + (var(--fs-tall) - var(--fs-low)) *
-                    var(--fs-open)
-            )
+            48px minmax(0, 1fr)
             calc(38dvh * var(--fs-open)) / minmax(0, 1fr);
-        grid-template-areas: 'bar' 'stage' 'dock' 'panel';
+        grid-template-areas: 'bar' 'stage' 'panel';
     }
 
-    .fs-strip:not(.fs-shelf) {
-        margin-right: 112px;
+    /* the menu is at the bottom, so it pulls down; off to the side, clear of the camera */
+    .fs-grip {
+        top: auto;
+        right: 12px;
+        bottom: 100%;
+        width: 88px;
+        height: 20px;
+        translate: none;
+        border: 2px solid var(--fs-ink);
+        border-bottom: 0;
+        background:
+            repeating-linear-gradient(
+                    90deg,
+                    var(--fs-ink) 0 2px,
+                    transparent 2px 6px
+                )
+                center / 50px 8px no-repeat,
+            var(--fs-pale);
+        cursor: ns-resize;
     }
 
-    .fs-opener {
-        width: 112px;
-    }
-
+    /* too short to hold the chart still, so it all scrolls */
     .fs-inner {
+        display: block;
         width: 100%;
+        height: 38dvh;
+        overflow: hidden auto;
+    }
+
+    .fs-head {
+        scrollbar-gutter: auto;
+    }
+
+    .fs-body {
+        overflow: visible;
+    }
+
+    .fs-parts {
+        position: sticky;
+        z-index: 1;
+        top: 0;
     }
 
     /* too narrow for pointers, so the labels become a row of tabs */
@@ -1004,7 +1181,7 @@ body {
     }
 
     .fs-stage {
-        padding: 30px 26px;
+        padding: 30px 26px calc(var(--fs-low) + 6px);
     }
 
     /* no margin to spare, so it floats over the photo's edge */
@@ -1040,14 +1217,6 @@ body {
 
     .fs-drop .fs-btn:not(.fs-key) {
         font-size: 12px;
-    }
-
-    .fs-card {
-        flex-basis: 84px;
-    }
-
-    .fs-card canvas {
-        height: 48px;
     }
 
     .fs-row {

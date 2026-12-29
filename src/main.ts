@@ -35,6 +35,8 @@ let back: [number, number, number] = [0, 0, 0];
 let saving: Photo | null = null;
 let comparing = false;
 let due = 0;
+/** what the tone chart shows now */
+let charted: { look?: Look; photo?: Photo } = {};
 
 const stage = buildStage({
     move: () => {
@@ -67,17 +69,21 @@ const grown = new Promise<void>((resolve, reject) => {
     grower.addEventListener('error', reject);
 });
 grown.catch(() => stage.say("The grain didn't load. Try refreshing."));
-const strips = ['fs-strip', 'fs-strip fs-shelf'].map((className) =>
-    buildStrip((style) => change({ style }, true), className),
+const strip = buildStrip((style) => change({ style }, true));
+const app = document.querySelector<HTMLElement>('#app')!;
+const camera = buildCamera(
+    (part) => {
+        panel.hold(part);
+        stage.setFraming(part === 'body');
+        closeKey.disabled = part === 'body';
+    },
+    (openness) => app.style.setProperty('--fs-open', openness.toFixed(4)),
 );
-const [dockStrip, menuStrip] = strips.map((strip) => strip.node) as [
-    HTMLElement,
-    HTMLElement,
-];
 const panel = buildPanel(
-    menuStrip,
+    camera.icons,
+    strip.node,
     (part, done) => change(part, done),
-    () => camera.close(),
+    camera,
     (finish) => wear(finish),
     {
         turn: (quarters) => stage.turn(quarters),
@@ -90,16 +96,6 @@ const panel = buildPanel(
             reframe(WHOLE, true);
         },
     },
-);
-const app = document.querySelector<HTMLElement>('#app')!;
-const camera = buildCamera(
-    dockStrip,
-    (part) => {
-        panel.hold(part);
-        stage.setFraming(part === 'body');
-        closeKey.disabled = part === 'body';
-    },
-    (openness) => app.style.setProperty('--fs-open', openness.toFixed(4)),
 );
 
 function wear(finish: FinishName): void {
@@ -114,6 +110,9 @@ function redraw(): void {
     due ||= requestAnimationFrame(() => {
         due = 0;
         engine?.draw(photo, frame, stage.view(), comparing ? null : look, back);
+        // the view can change without the tones, as when the camera opens
+        if (charted.look === look && charted.photo === photo) return;
+        charted = { look, photo };
         panel.chart(look, paint(photo.sample, photo.levels, look).tones);
     });
 }
@@ -147,10 +146,8 @@ function sync(): void {
     panel.sync(look);
     panel.frame(frame);
     camera.sync(look);
-    for (const strip of strips) {
-        strip.sync(look);
-        strip.draw(photo, look, frame);
-    }
+    strip.sync(look);
+    strip.draw(photo, look, frame);
     save.sync();
     syncHistory();
 }

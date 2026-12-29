@@ -1,7 +1,7 @@
 // The history: every settled change, in order, with a place in it to stand
 
 import type { Frame } from './frame.ts';
-import type { Look } from './look.ts';
+import { START, type Look } from './look.ts';
 import { styleOf } from './styles.ts';
 
 /** everything done to a photo */
@@ -42,7 +42,16 @@ const NAMES: Record<keyof Look, string> = {
     roughness: 'Roughness',
     colour: 'Grain colour',
     format: 'Format',
+    halation: 'Halation',
+    own: 'Match light source',
+    hue: 'Glow colour',
+    spread: 'Glow size',
+    threshold: 'Threshold',
+    mist: 'Mist',
 };
+
+/** what one drag on the glow pad can change */
+const PAD: (keyof Look)[] = ['halation', 'hue', 'spread'];
 
 const same = (a: unknown, b: unknown): boolean =>
     JSON.stringify(a) === JSON.stringify(b);
@@ -64,9 +73,14 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
         return ['Crop', now.shape === 'free' ? '' : now.shape];
     }
     const [key, ...rest] = looks;
+    const dragged =
+        looks.every((k) => PAD.includes(k)) &&
+        looks.some((k) => after.look[k] !== START[k]);
+    if (dragged && rest.length) return ['Glow', ''];
     if (!key || rest.length) return ['Reset', ''];
     const value = after.look[key];
     if (key === 'style') return [NAMES[key], styleOf(after.look.style).name];
+    if (key === 'own') return [NAMES[key], value ? 'on' : 'off'];
     return [NAMES[key], String(value).replace('-', '−')];
 }
 

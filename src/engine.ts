@@ -3,6 +3,15 @@
 import source from './develop.glsl?raw';
 import { CRYSTAL, PATCH, TONE_STEPS } from './grain.ts';
 import { framed, type Frame, type Size } from './frame.ts';
+import {
+    floorOf,
+    gather,
+    glowInk,
+    HALVES,
+    LIGHT,
+    lightSize,
+    spreadOf,
+} from './halation.ts';
 import type { Format, Look } from './look.ts';
 import { rampOf, type Levels } from './preview.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
@@ -65,6 +74,8 @@ void main() {
 
 const KINDS = { film: 1, speckle: 2, dither: 3 } as const;
 
+/** the glow's near and far parts, in thousandths of the picture's long side */
+const GLOW = [5, 20] as const;
 /** a texture, and the picture in it now */
 interface Held {
     texture: WebGLTexture;
@@ -137,6 +148,14 @@ export function buildEngine(
     let photos: Record<'full' | 'stage', Held>;
     let rampTexture: WebGLTexture;
     let grainTexture: WebGLTexture;
+    /** the bright light in a photo, only gathered once something glows */
+    let light: {
+        texture: WebGLTexture;
+        image: Subject['full'] | null;
+        pixels: ImageData | null;
+        /** the settings it was gathered with */
+        as: string;
+    };
     let heldRamp = '';
     let hasGrain = false;
 
@@ -175,6 +194,12 @@ export function buildEngine(
         };
         rampTexture = gl.createTexture();
         grainTexture = gl.createTexture();
+        light = {
+            texture: gl.createTexture(),
+            image: null,
+            pixels: null,
+            as: '',
+        };
         heldRamp = '';
         hasGrain = false;
 
@@ -182,6 +207,7 @@ export function buildEngine(
             photos.full.texture,
             photos.stage.texture,
             rampTexture,
+            light.texture,
         ]) {
             flat(0, texture);
             for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
@@ -191,6 +217,7 @@ export function buildEngine(
         gl.uniform1i(place('uPhoto'), 0);
         gl.uniform1i(place('uRamp'), 1);
         gl.uniform1i(place('uGrain'), 2);
+        gl.uniform1i(place('uLight'), 3);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         sowGrain();
     }
@@ -267,6 +294,50 @@ export function buildEngine(
         held.image = image;
     }
 
+    function holdLight(image: HTMLCanvasElement, look: Look): void {
+        flat(3, light.texture);
+        const { own } = look;
+        const as = `${look.threshold} ${own}`;
+        if (light.image === image && light.as === as) return;
+        if (light.image !== image) {
+            const small = document.createElement('canvas');
+            const { width, height } = lightSize(image);
+            small.width = width;
+            small.height = height;
+            const ctx = small.getContext('2d', { willReadFrequently: true });
+            if (!ctx) return;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(image, 0, 0, width, height);
+            light.pixels = ctx.getImageData(0, 0, width, height);
+            light.image = image;
+        }
+        light.as = as;
+        const { width, height, sizes } = gather(
+            light.pixels!,
+            floorOf(look),
+            own,
+        );
+        sizes.forEach((size, n) =>
+            gl.texImage2D(
+                gl.TEXTURE_2D,
+                n,
+                own ? gl.RGB16F : gl.R16F,
+                width >> n,
+                height >> n,
+                0,
+                own ? gl.RGB : gl.RED,
+                gl.FLOAT,
+                size,
+            ),
+        );
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, sizes.length - 1);
+        gl.texParameteri(
+            gl.TEXTURE_2D,
+            gl.TEXTURE_MIN_FILTER,
+            gl.LINEAR_MIPMAP_NEAREST,
+        );
+    }
+
     function holdRamp(look: Look | null): void {
         flat(1, rampTexture);
         const style = look ? styleOf(look.style) : ORIGINAL;
@@ -307,12 +378,33 @@ export function buildEngine(
                 ? KINDS[look.grain]
                 : 0;
         gl.uniform1i(place('uKind'), kind);
+        const glows = look !== null && look.halation + look.mist > 0;
+        if (glows) {
+            holdLight(subject.stage, look);
+            gl.uniform3f(place('uGlowTint'), ...glowInk(look));
+        }
+        // small film is enlarged more, and its glow with it
+        const spread =
+            ((glows ? spreadOf(look) : 1) *
+                (look?.grain === 'film' ? ENLARGED[look.format] : 1) *
+                Math.max(picture.width, picture.height) *
+                LIGHT) /
+            Math.max(subject.width, subject.height) /
+            1000;
+        // smoothed, each size of the light spreads about 0.76 of its own pixels
+        const size = (share: number): number =>
+            Math.min(HALVES, Math.max(0, Math.log2((share * spread) / 0.76)));
         gl.uniformMatrix2fv(place('uTurn'), false, picture.turn);
         const settings: Settings = {
             ...settingsOf(picture, subject.levels, look),
             uSize: [subject.width, subject.height],
             uFrom: picture.from,
             uCorner: [view.x, view.y],
+            uGlow: glows ? (look.halation / 100) * 8 : 0,
+            uMist: glows ? look.mist / 100 : 0,
+            uGlowOwn: look?.own ? 1 : 0,
+            uThreshold: glows ? floorOf(look) : 0.5,
+            uGlowSizes: [size(GLOW[0]), size(GLOW[1])],
             uScale: view.scale,
             uHigh: up ? view.height : 0,
             uUp: up ? -1 : 1,
