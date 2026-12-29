@@ -1,6 +1,7 @@
 // What Auto does: finds where the sliders must sit for a photo to have the balance of its style's reference picture
 
 import { framed, type Frame } from './frame.ts';
+import { clearing } from './haze.ts';
 import type { Dial, Look } from './look.ts';
 import type { Photo } from './photo.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
@@ -16,6 +17,31 @@ export const AUTO = [
     'shift',
 ] as const satisfies readonly Dial[];
 type Dials = Record<(typeof AUTO)[number], number>;
+
+const STILL: Dials = {
+    exposure: 0,
+    midtones: 0,
+    highlights: 0,
+    shadows: 0,
+    contrast: 0,
+    saturation: 0,
+    shift: 0,
+};
+
+/** how a well-exposed photo is finished, unless its style says otherwise */
+const FINISH: Dials = {
+    ...STILL,
+    exposure: 8,
+    midtones: -5,
+    highlights: -15,
+    shadows: 15,
+};
+
+/** finished photos have their highlights brought down and their shadows up, never the other way */
+const LIMITS: Partial<Record<Dial, [number, number]>> = {
+    highlights: [-100, 0],
+    shadows: [0, 100],
+};
 
 /** how much of the picture is darker than each tone we compare; the lightest specks matter most */
 const SHARES = [
@@ -35,22 +61,25 @@ export interface Spot {
     reach: number;
 }
 
-/** how bright a point of the photo is, with its warmth but no other change */
-function toneAt({ sample, width, height }: Photo, look: Look) {
+/** how bright a point of the photo is, once dehazed and warmed but not otherwise changed */
+function toneAt({ sample, stage, width, height }: Photo, look: Look) {
+    const clear = look.dehaze ? clearing(stage, look.dehaze, sample) : null;
     const warm = look.warmth / 500;
     const px = sample.data;
     const place = (v: number, of: number, count: number): number =>
         Math.min(count - 1, Math.max(0, Math.floor((v / of) * count)));
     return (x: number, y: number): number => {
-        const i =
-            (place(y, height, sample.height) * sample.width +
-                place(x, width, sample.width)) *
-            4;
+        const [a, b] = [
+            place(x, width, sample.width),
+            place(y, height, sample.height),
+        ];
+        const i = (b * sample.width + a) * 4;
+        const rgb = [px[i]! / 255, px[i + 1]! / 255, px[i + 2]! / 255];
+        clear?.(rgb, a, b);
         return (
-            (px[i]! * 0.299 * (1 + warm) +
-                px[i + 1]! * 0.587 +
-                px[i + 2]! * 0.114 * (1 - warm)) /
-            255
+            rgb[0]! * 0.299 * (1 + warm) +
+            rgb[1]! * 0.587 +
+            rgb[2]! * 0.114 * (1 - warm)
         );
     };
 }
@@ -133,17 +162,8 @@ export function meter(
 ): (spot?: Spot) => Dials {
     const style = styleOf(look.style);
     const tones = tonesOf(photo, frame, look);
-    const best: Dials = {
-        exposure: 0,
-        midtones: 0,
-        highlights: 0,
-        shadows: 0,
-        contrast: 0,
-        saturation: 0,
-        shift: 0,
-        ...style.best,
-    };
     const { tones: reference } = style;
+    const best: Dials = reference ? STILL : { ...FINISH, ...style.best };
     // films and the original take the photo's light as it is
     const { low, high } =
         style.film || style === ORIGINAL ? { low: 0, high: 1 } : photo.levels;
@@ -174,6 +194,9 @@ export function meter(
         return [...style.subject].sort((a, b) => far(a) - far(b))[0]! / 100;
     };
 
+    // a reference is worth big moves; elsewhere, sliders that only undo each other are not
+    const stay = reference ? 0.00005 : 0.0002;
+
     /** how far these settings leave the photo from its goal */
     const miss = (
         dials: Dials,
@@ -197,17 +220,20 @@ export function meter(
             (all, dial) => all + Math.abs(dials[dial] - best[dial]),
             0,
         );
-        return sum / tones.length + off + moved * 0.00005;
+        return sum / tones.length + off + moved * stay;
     };
 
     const nudged = (
         dials: Dials,
         dial: Dial & keyof Dials,
         by: number,
-    ): Dials => ({
-        ...dials,
-        [dial]: Math.max(-100, Math.min(100, dials[dial] + by)),
-    });
+    ): Dials => {
+        const [least, most] = LIMITS[dial] ?? [-100, 100];
+        return {
+            ...dials,
+            [dial]: Math.max(least, Math.min(most, dials[dial] + by)),
+        };
+    };
     function fit(subject: number | null): Dials {
         const aim = subject === null ? 0 : wanted(subject);
         let found = best;

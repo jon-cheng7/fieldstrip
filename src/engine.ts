@@ -2,6 +2,7 @@
 
 import source from './develop.glsl?raw';
 import { CRYSTAL, PATCH, TONE_STEPS } from './grain.ts';
+import { depthOf, reliefOf } from './clarity.ts';
 import { SIDE, tableOf, type Film } from './films.ts';
 import { framed, type Frame, type Size } from './frame.ts';
 import {
@@ -13,8 +14,11 @@ import {
     lightSize,
     spreadOf,
 } from './halation.ts';
-import type { Format, Look } from './look.ts';
+import { gradeOf } from './grade.ts';
+import type { Format, Look, Swatch } from './look.ts';
+import { hazeOf } from './haze.ts';
 import { rampOf, type Levels } from './preview.ts';
+import { MOST, pack } from './recolour.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
 
 /** the part of the framed picture on show */
@@ -40,13 +44,14 @@ export interface Subject {
 }
 
 export interface Engine {
-    /** a look of null shows the photo untouched */
+    /** a look of null shows the photo untouched; `only` greys all but the colours a swatch reaches */
     draw(
         subject: Subject,
         frame: Frame,
         view: View,
         look: Look | null,
         back: [number, number, number],
+        only: Swatch | null,
     ): void;
     /** the framed picture `long` pixels on its long side, a piece at a time; `onPart` hears 0-1 */
     print(
@@ -110,6 +115,10 @@ export function settingsOf(
         uContrast: 1 + (look?.contrast ?? 0) / 100,
         uLift: (look?.shadows ?? 0) / 200,
         uPull: (look?.highlights ?? 0) / 200,
+        uDehaze: (look?.dehaze ?? 0) / 100,
+        uDepth:
+            depthOf(look?.clarity ?? 0) *
+            2 ** ((look?.exposure ?? 0) / 50 / 2.2),
         uBend: 2 ** (-(look?.midtones ?? 0) / 50) - 1,
         uWarm: (look?.warmth ?? 0) / 500,
         uSaturation: 1 + (look?.saturation ?? 0) / 100,
@@ -162,6 +171,8 @@ export function buildEngine(
     let heldRamp = '';
     let filmTexture: WebGLTexture;
     let heldFilm: Film | null = null;
+    let relief: { texture: WebGLTexture; image: Subject['full'] | null };
+    let veil: typeof relief;
     let hasGrain = false;
 
     const place = (name: string): WebGLUniformLocation | null => {
@@ -189,7 +200,13 @@ export function buildEngine(
     function setUp(): void {
         program = gl.createProgram();
         gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
-        gl.attachShader(program, compile(gl.FRAGMENT_SHADER, source));
+        gl.attachShader(
+            program,
+            compile(
+                gl.FRAGMENT_SHADER,
+                source.replace('MOST_SWATCHES', `${MOST}`),
+            ),
+        );
         gl.linkProgram(program);
         gl.useProgram(program);
         places = new Map();
@@ -208,6 +225,8 @@ export function buildEngine(
         heldRamp = '';
         filmTexture = gl.createTexture();
         heldFilm = null;
+        relief = { texture: gl.createTexture(), image: null };
+        veil = { texture: gl.createTexture(), image: null };
         hasGrain = false;
 
         for (const texture of [
@@ -215,6 +234,8 @@ export function buildEngine(
             photos.stage.texture,
             rampTexture,
             light.texture,
+            relief.texture,
+            veil.texture,
         ]) {
             flat(0, texture);
             for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
@@ -226,6 +247,8 @@ export function buildEngine(
         gl.uniform1i(place('uGrain'), 2);
         gl.uniform1i(place('uLight'), 3);
         gl.uniform1i(place('uFilm'), 4);
+        gl.uniform1i(place('uRelief'), 5);
+        gl.uniform1i(place('uVeil'), 6);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         sowGrain();
     }
@@ -346,6 +369,43 @@ export function buildEngine(
         );
     }
 
+    function holdRelief(image: HTMLCanvasElement): void {
+        flat(5, relief.texture);
+        if (relief.image === image) return;
+        const { width, height, data } = reliefOf(image);
+        gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.R16F,
+            width,
+            height,
+            0,
+            gl.RED,
+            gl.FLOAT,
+            data,
+        );
+        relief.image = image;
+    }
+
+    function holdHaze(image: HTMLCanvasElement): void {
+        flat(6, veil.texture);
+        const haze = hazeOf(image);
+        gl.uniform3f(place('uAir'), ...haze.air);
+        if (veil.image === image) return;
+        gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RG16F,
+            haze.width,
+            haze.height,
+            0,
+            gl.RG,
+            gl.FLOAT,
+            haze.veil,
+        );
+        veil.image = image;
+    }
+
     function holdRamp(look: Look | null): void {
         flat(1, rampTexture);
         const style = look ? styleOf(look.style) : ORIGINAL;
@@ -398,6 +458,7 @@ export function buildEngine(
         view: View,
         look: Look | null,
         up: boolean,
+        only: Swatch | null = null,
     ): void {
         gl.viewport(0, 0, view.width, view.height);
         const picture = framed(subject, frame);
@@ -408,6 +469,25 @@ export function buildEngine(
         holdRamp(look);
         const film = look && styleOf(look.style).film;
         if (film) holdFilm(film);
+        if (look?.clarity) holdRelief(subject.stage);
+        if (look?.dehaze) holdHaze(subject.stage);
+
+        const swatches = look ? (only ? [only] : look.swatches) : [];
+        gl.uniform1i(place('uSwatches'), Math.min(MOST, swatches.length));
+        gl.uniform1i(place('uOnly'), only ? 1 : 0);
+        if (swatches.length) {
+            const { picks, tweaks } = pack(swatches);
+            gl.uniform4fv(place('uPicks'), picks);
+            gl.uniform3fv(place('uTweaks'), tweaks);
+        }
+
+        // the grey view is for judging what a swatch reaches
+        const grade = look && !only ? gradeOf(look) : null;
+        gl.uniform1i(place('uGraded'), grade ? 1 : 0);
+        if (grade) {
+            gl.uniform3fv(place('uTints'), grade.tints);
+            gl.uniform2f(place('uRegions'), grade.middle, grade.soft);
+        }
 
         const kind =
             look && look.amount > 0 && (hasGrain || look.grain === 'dither')
@@ -469,12 +549,12 @@ export function buildEngine(
             sowGrain();
             onReady();
         },
-        draw: (subject, frame, view, look, back) => {
+        draw: (subject, frame, view, look, back, only) => {
             if (gl.isContextLost()) return;
             if (canvas.width !== view.width) canvas.width = view.width;
             if (canvas.height !== view.height) canvas.height = view.height;
             gl.uniform3f(place('uBack'), ...back);
-            develop(subject, frame, view, look, true);
+            develop(subject, frame, view, look, true, only);
         },
         print: async (subject, frame, look, long, onPart) => {
             const picture = framed(subject, frame);

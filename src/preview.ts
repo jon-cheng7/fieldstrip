@@ -1,8 +1,12 @@
 // Paints a look onto a small copy of the photo, without its grain or glow, for the thumbnails and the tone chart.
 // The colours match develop.glsl, which paints the photo itself
 
+import { depthOf, shapesOf } from './clarity.ts';
 import { expose, tableOf } from './films.ts';
+import { grading } from './grade.ts';
+import { clearing } from './haze.ts';
 import type { Look } from './look.ts';
+import { recolouring } from './recolour.ts';
 import { styleOf, type Style } from './styles.ts';
 
 export const TONES = 64;
@@ -81,13 +85,19 @@ export function toneColour(look: Look, tone: number): string {
     const ramp = rampOf(style);
     const at = Math.round(clamp(tone + look.shift / 200) * 255) * 3;
     const own = Math.max(style.keep, 1 - look.strength / 100);
-    const rgb = [0, 1, 2].map((c) =>
-        Math.round((ramp[at + c]! * (1 - own) + tone * own) * 255),
-    );
-    return `rgb(${rgb.join(' ')})`;
+    const rgb = [0, 1, 2].map((c) => ramp[at + c]! * (1 - own) + tone * own);
+    recolouring(look.swatches)?.(rgb);
+    grading(look)?.(rgb);
+    return `rgb(${rgb.map((v) => Math.round(v * 255)).join(' ')})`;
 }
 
-export function paint(source: ImageData, levels: Levels, look: Look): Painted {
+/** `source` is a small copy of `photo` */
+export function paint(
+    source: ImageData,
+    levels: Levels,
+    look: Look,
+    photo: HTMLCanvasElement,
+): Painted {
     const { width, height, data: from } = source;
     const image = new ImageData(width, height);
     const to = image.data;
@@ -100,21 +110,33 @@ export function paint(source: ImageData, levels: Levels, look: Look): Painted {
     const strength = look.strength / 100;
     const gain = 2 ** (look.exposure / 50 / 2.2);
     const contrast = 1 + look.contrast / 100;
+    const depth = depthOf(look.clarity) * gain;
+    const relief = look.clarity ? shapesOf(photo, source) : null;
+    const clear = look.dehaze ? clearing(photo, look.dehaze, source) : null;
     const lift = look.shadows / 200;
     const pull = look.highlights / 200;
     const bend = 2 ** (-look.midtones / 50) - 1;
     const warm = look.warmth / 500;
     const saturation = 1 + look.saturation / 100;
     const span = levels.high - levels.low;
+    const recolour = recolouring(look.swatches);
+    const grade = grading(look);
 
     const rgb = [0, 0, 0];
     for (let p = 0, i = 0; i < from.length; p++, i += 4) {
-        let r = (from[i]! / 255) * gain * (1 + warm);
-        let g = (from[i + 1]! / 255) * gain;
-        let b = (from[i + 2]! / 255) * gain * (1 - warm);
+        for (let c = 0; c < 3; c++) rgb[c] = from[i + c]! / 255;
+        clear?.(rgb, p % width, Math.floor(p / width));
+        let r = rgb[0]! * gain * (1 + warm);
+        let g = rgb[1]! * gain;
+        let b = rgb[2]! * gain * (1 - warm);
 
         const was = clamp(luma(r, g, b));
-        const nudge = lift * (1 - was) * (1 - was) * was * 4 + pull * was * was;
+        const nudge =
+            lift * (1 - was) * (1 - was) * was * 4 +
+            pull * was * was +
+            (relief
+                ? relief[p]! * depth * Math.min(1, 6 * was * (1 - was))
+                : 0);
         r = (r + nudge - 0.5) * contrast + 0.5;
         g = (g + nudge - 0.5) * contrast + 0.5;
         b = (b + nudge - 0.5) * contrast + 0.5;
@@ -141,9 +163,14 @@ export function paint(source: ImageData, levels: Levels, look: Look): Painted {
                 clamp(b + shift),
                 rgb,
             );
-            to[i] = (r + (rgb[0]! - r) * strength) * 255;
-            to[i + 1] = (g + (rgb[1]! - g) * strength) * 255;
-            to[i + 2] = (b + (rgb[2]! - b) * strength) * 255;
+            rgb[0] = r + (rgb[0]! - r) * strength;
+            rgb[1] = g + (rgb[1]! - g) * strength;
+            rgb[2] = b + (rgb[2]! - b) * strength;
+            recolour?.(rgb);
+            grade?.(rgb);
+            to[i] = rgb[0]! * 255;
+            to[i + 1] = rgb[1]! * 255;
+            to[i + 2] = rgb[2]! * 255;
             to[i + 3] = 255;
             continue;
         }
@@ -154,6 +181,8 @@ export function paint(source: ImageData, levels: Levels, look: Look): Painted {
         rgb[0] = r + (ramp[at]! - r) * paintUp;
         rgb[1] = g + (ramp[at + 1]! - g) * paintUp;
         rgb[2] = b + (ramp[at + 2]! - b) * paintUp;
+        recolour?.(rgb);
+        grade?.(rgb);
 
         to[i] = rgb[0]! * 255;
         to[i + 1] = rgb[1]! * 255;

@@ -1,13 +1,13 @@
-// The Auto button: press it to go by the whole photo, or drag its ring onto the subject to go by that
+// A button with a ring that drags off it onto the photo: Auto's, and the one that picks colours
 
 import { button, el } from './dom.ts';
 
-export interface MeterHears {
+export interface RingHears {
     press(): void;
     /** the ring has come off the button */
     lift(): void;
-    /** where the middle of the ring is, on the page */
-    move(x: number, y: number): void;
+    /** where the middle of the ring is, on the page; gives back a colour for the ring to wear */
+    move(x: number, y: number): string | null;
     /** false when it was given up */
     drop(kept: boolean): void;
 }
@@ -18,8 +18,13 @@ const CLICK = 5;
 /** how far above a finger the ring floats, so it can be seen */
 const ABOVE = 60;
 
-export function buildMeter(hears: MeterHears): HTMLElement {
-    const ring = el('div', 'fs-meter');
+export function buildRing(
+    text: string,
+    title: string,
+    className: string,
+    hears: RingHears,
+): HTMLButtonElement {
+    const ring = el('div', `fs-meter ${className}`);
     ring.hidden = true;
     document.body.append(ring);
     let from: { x: number; y: number } | null = null;
@@ -30,10 +35,10 @@ export function buildMeter(hears: MeterHears): HTMLElement {
         () => {
             if (!dragged) hears.press();
         },
-        'fs-btn fs-auto',
+        `fs-btn fs-auto ${className}`,
     );
-    node.append(el('i'), 'Auto');
-    node.title = 'Press to suit the whole photo, or drag onto your subject';
+    node.append(el('i'), text);
+    node.title = title;
 
     function end(kept: boolean): void {
         if (!from) return;
@@ -61,7 +66,10 @@ export function buildMeter(hears: MeterHears): HTMLElement {
         }
         const y = e.pointerType === 'touch' ? clientY - ABOVE : clientY;
         ring.style.translate = `${x}px ${y}px`;
-        hears.move(x, y);
+        ring.style.setProperty(
+            '--fs-picked',
+            hears.move(x, y) ?? 'transparent',
+        );
     });
     node.addEventListener('pointerup', () => end(true));
     node.addEventListener('pointercancel', () => end(false));

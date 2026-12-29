@@ -4,14 +4,18 @@ import { button, el, pen } from './dom.ts';
 import type { FinishName } from './finish.ts';
 import { buildGlow } from './glow.ts';
 import { buildGrip, type Pull } from './grip.ts';
+import { GRADE } from './grade.ts';
+import { buildGrader } from './grader.ts';
 import { MOST_TILT, type Frame, type Shape } from './frame.ts';
 import { icon, type IconName } from './icons.ts';
 import { keyRow } from './keys.ts';
-import { START, type Dial, type Look } from './look.ts';
+import { START, type Dial, type Look, type Swatch } from './look.ts';
 import type { PartName } from './model.ts';
 import type { Photo } from './photo.ts';
 import { TONES, toneColour } from './preview.ts';
+import { buildSlider, buildValue } from './slider.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
+import { buildSwatches } from './swatches.ts';
 
 /** `done` is false while a slider is still being dragged */
 export type Change = (part: Partial<Look>, done: boolean) => void;
@@ -52,29 +56,8 @@ function slider(
     low: number,
     change: Change,
 ): Control {
-    const range = el('input', 'fs-range');
-    range.type = 'range';
-    range.min = String(low);
-    range.max = '100';
-    const value = el('output', 'fs-value');
-    const node = el('label', 'fs-row', el('span', '', name), range, value);
-    const show = (now: number): void => {
-        const at = (v: number): number => ((v - low) / (100 - low)) * 100;
-        range.value = String(now);
-        value.textContent = low < 0 && now > 0 ? `+${now}` : String(now);
-        range.style.setProperty('--fs-from', `${at(Math.min(0, now))}%`);
-        range.style.setProperty('--fs-to', `${at(Math.max(0, now))}%`);
-    };
-    range.addEventListener('input', () => {
-        show(range.valueAsNumber);
-        change({ [dial]: range.valueAsNumber }, false);
-    });
-    range.addEventListener('change', () =>
-        change({ [dial]: range.valueAsNumber }, true),
-    );
-    node.title = 'Double-click to reset';
-    range.addEventListener('dblclick', () =>
-        change({ [dial]: START[dial] }, true),
+    const { node, show } = buildSlider(name, low, START[dial], (value, done) =>
+        change({ [dial]: value }, done),
     );
     return { node, sync: (look) => show(look[dial]) };
 }
@@ -130,7 +113,7 @@ function fileName(name: string): HTMLElement {
     return node;
 }
 
-/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart */
+/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `dropper` picks colours, which `only` shows */
 export function buildPanel(
     parts: HTMLElement,
     cards: HTMLElement,
@@ -139,6 +122,8 @@ export function buildPanel(
     wear: (finish: FinishName) => void,
     handling: Handling,
     auto: HTMLElement,
+    dropper: HTMLButtonElement,
+    only: (swatch: Swatch | null) => void,
 ): Panel {
     const canvas = el('canvas', 'fs-chart');
     canvas.width = TONES * 4;
@@ -198,8 +183,14 @@ export function buildPanel(
         ],
         lens: [
             slider('Contrast', 'contrast', -100, change),
-            slider('Warmth', 'warmth', -100, change),
+            slider('Clarity', 'clarity', -100, change),
+            slider('Dehaze', 'dehaze', -100, change),
+            slider('Temp', 'warmth', -100, change),
             slider('Saturation', 'saturation', -100, change),
+            { node: el('h3', 'fs-sub', 'Colour grading'), sync: () => {} },
+            buildGrader(change),
+            { node: el('h3', 'fs-sub', 'Selective colour'), sync: () => {} },
+            buildSwatches(dropper, change, only),
         ],
         shutter: [
             slider('Exposure', 'exposure', -100, change),
@@ -271,7 +262,8 @@ export function buildPanel(
     tilt.max = String(MOST_TILT);
     tilt.step = '0.1';
     tilt.title = 'Double-click to reset';
-    const tiltValue = el('output', 'fs-value');
+    tilt.setAttribute('aria-label', 'Tilt');
+    const tiltValue = buildValue('Tilt', '0.0°', () => handling.tilt(0, true));
     tilt.addEventListener('input', () =>
         handling.tilt(tilt.valueAsNumber, false),
     );
@@ -307,7 +299,15 @@ export function buildPanel(
         ),
         lens: section(
             'Lens',
-            ['contrast', 'warmth', 'saturation'],
+            [
+                'contrast',
+                'clarity',
+                'dehaze',
+                'warmth',
+                'saturation',
+                'swatches',
+                ...GRADE,
+            ],
             change,
             ...nodes('lens'),
         ),
@@ -343,7 +343,7 @@ export function buildPanel(
             el('h3', 'fs-sub', 'Crop'),
             shape.node,
             el('h3', 'fs-sub', 'Level'),
-            el('label', 'fs-row', el('span', '', 'Tilt'), tilt, tiltValue),
+            el('label', 'fs-row', el('span', '', 'Tilt'), tilt, tiltValue.node),
             levelKey,
             el('h3', 'fs-sub', 'Turn and flip'),
             moves,
@@ -384,7 +384,7 @@ export function buildPanel(
         frame: (frame) => {
             shape.press(frame.shape);
             tilt.value = String(frame.tilt);
-            tiltValue.textContent = `${frame.tilt.toFixed(1).replace('-', '−')}°`;
+            tiltValue.show(`${frame.tilt.toFixed(1).replace('-', '−')}°`);
         },
         levelled: () => setLevelling(false),
         wear: finish.press,

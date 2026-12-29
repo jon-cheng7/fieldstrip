@@ -656,8 +656,6 @@ export function buildStage(hears: StageHears): Stage {
         isClose: () => zoom !== null,
         zoom: () => zoom ?? fitted,
         spot: (x, y, reach) => {
-            // a menu may be lying over the photo
-            if (!node.contains(document.elementFromPoint(x, y))) return null;
             const at = under(x, y);
             const { width, height, from, turn } = framed(size, frame);
             if (at.x < 0 || at.y < 0 || at.x > width || at.y > height)

@@ -11,6 +11,8 @@ uniform sampler2D uRamp;
 uniform sampler2DArray uGrain;
 uniform highp sampler2D uLight;
 uniform highp sampler3D uFilm;
+uniform highp sampler2D uRelief;
+uniform highp sampler2D uVeil;
 
 // the photo's size, and where each pixel of the framed picture lies in it
 uniform vec2 uSize;
@@ -32,6 +34,10 @@ uniform float uContrast;
 uniform float uLift;
 uniform float uPull;
 uniform float uBend;
+uniform float uDepth;
+// how much haze to clear, or add below 0, and its colour
+uniform float uDehaze;
+uniform vec3 uAir;
 uniform float uWarm;
 uniform float uSaturation;
 uniform vec2 uLevels;
@@ -42,6 +48,19 @@ uniform float uKeep;
 uniform float uKeepReds;
 // 1 when the style is a real film, looked up in uFilm
 uniform float uIsFilm;
+
+const int MOST = MOST_SWATCHES;
+// changes to single colours: each one in OKLab with its range, then its turn, saturation and lightness
+uniform int uSwatches;
+uniform vec4 uPicks[MOST];
+uniform vec3 uTweaks[MOST];
+// 1 to grey everything they don't reach
+uniform int uOnly;
+
+// 1 when graded: the tints for shadows, midtones and highlights with their light, then the middle tone and the blending
+uniform int uGraded;
+uniform vec3 uTints[3];
+uniform vec2 uRegions;
 
 // 0 none, 1 film, 2 speckle, 3 dither
 uniform int uKind;
@@ -123,9 +142,9 @@ vec3 bright(vec3 c) {
     return uGlowOwn > 0.5 ? light * real / max(max(real.r, max(real.g, real.b)), 0.0001) : vec3(light);
 }
 
-// one size of the light, smoothed so its pixels never show
-vec3 lightAt(vec2 at, float size) {
-    vec2 wide = vec2(textureSize(uLight, int(size)));
+// one size of a small texture, smoothed so its pixels never show
+vec3 smoothly(highp sampler2D from, vec2 at, float size) {
+    vec2 wide = vec2(textureSize(from, int(size)));
     vec2 p = at * wide - 0.5;
     vec2 f = fract(p);
     p -= f;
@@ -136,14 +155,100 @@ vec3 lightAt(vec2 at, float size) {
     vec2 far = 1.0 - near;
     vec2 a = (p - 0.5 + w1 / near) / wide;
     vec2 b = (p + 1.5 + w3 / far) / wide;
-    vec3 all = near.y * (near.x * textureLod(uLight, a, size).rgb + far.x * textureLod(uLight, vec2(b.x, a.y), size).rgb)
-        + far.y * (near.x * textureLod(uLight, vec2(a.x, b.y), size).rgb + far.x * textureLod(uLight, b, size).rgb);
+    return near.y * (near.x * textureLod(from, a, size).rgb + far.x * textureLod(from, vec2(b.x, a.y), size).rgb)
+        + far.y * (near.x * textureLod(from, vec2(a.x, b.y), size).rgb + far.x * textureLod(from, b, size).rgb);
+}
+
+vec3 lightAt(vec2 at, float size) {
+    vec3 all = smoothly(uLight, at, size);
     return uGlowOwn > 0.5 ? all : all.rrr;
 }
 
 vec3 softLight(vec2 at, float size) {
     float below = min(floor(size), 6.0);
     return mix(lightAt(at, below), lightAt(at, below + 1.0), size - below);
+}
+
+// matches labOf() in recolour.ts
+vec3 toLab(vec3 c) {
+    vec3 real = pow(c, vec3(2.2));
+    vec3 lms = pow(max(vec3(
+        dot(real, vec3(0.4122214708, 0.5363325363, 0.0514459929)),
+        dot(real, vec3(0.2119034982, 0.6806995451, 0.1073969566)),
+        dot(real, vec3(0.0883024619, 0.2817188376, 0.6299787005))
+    ), 0.0), vec3(1.0 / 3.0));
+    return vec3(
+        dot(lms, vec3(0.2104542553, 0.793617785, -0.0040720468)),
+        dot(lms, vec3(1.9779984951, -2.428592205, 0.4505937099)),
+        dot(lms, vec3(0.0259040371, 0.7827717662, -0.808675766))
+    );
+}
+
+// matches unlab()
+vec3 fromLab(vec3 lab) {
+    vec3 lms = vec3(
+        dot(lab, vec3(1.0, 0.3963377774, 0.2158037573)),
+        dot(lab, vec3(1.0, -0.1055613458, -0.0638541728)),
+        dot(lab, vec3(1.0, -0.0894841775, -1.291485548))
+    );
+    lms *= lms * lms;
+    vec3 real = vec3(
+        dot(lms, vec3(4.0767416621, -3.3077115913, 0.2309699292)),
+        dot(lms, vec3(-1.2684380046, 2.6097574011, -0.3413193965)),
+        dot(lms, vec3(-0.0041960863, -0.7034186147, 1.707614701))
+    );
+    // a colour the screen can't show fades until it can, keeping its hue
+    float grey = clamp(lab.x * lab.x * lab.x, 0.0, 1.0);
+    float keep = 1.0;
+    for (int i = 0; i < 3; i++) {
+        if (real[i] > 1.0) keep = min(keep, (1.0 - grey) / (real[i] - grey));
+        if (real[i] < 0.0) keep = min(keep, grey / (grey - real[i]));
+    }
+    return pow(clamp(grey + (real - grey) * keep, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+
+// matches grading() in grade.ts
+vec3 grade(vec3 c) {
+    vec3 lab = toLab(c);
+    float low = uRegions.x - 0.15;
+    float high = uRegions.x + 0.15;
+    float dark = 1.0 - smoothstep(low - uRegions.y, low + uRegions.y, lab.x);
+    float light = smoothstep(high - uRegions.y, high + uRegions.y, lab.x);
+    vec3 tint = dark * uTints[0] + max(0.0, 1.0 - dark - light) * uTints[1] + light * uTints[2];
+    return fromLab(vec3(clamp(lab.x + tint.z, 0.0, 1.0), lab.yz + tint.xy));
+}
+
+// matches recolouring() in recolour.ts
+vec3 recolour(vec3 c) {
+    vec3 lab = toLab(c);
+    vec3 now = lab;
+    float most = 0.0;
+    for (int i = 0; i < uSwatches; i++) {
+        vec4 pick = uPicks[i];
+        float strong = length(pick.yz);
+        // greys have no hue to go by, so they go by nearness instead
+        float coloured = smoothstep(0.02, 0.05, strong);
+        float off = abs(atan(pick.y * lab.z - pick.z * lab.y, dot(pick.yz, lab.yz) + 1e-9));
+        float reach = 0.14 + 1.12 * pick.w;
+        float byHue = (1.0 - smoothstep(reach * 0.5, reach, off))
+            * smoothstep(0.1, 0.4, length(lab.yz) / max(strong, 1e-4));
+        float near = 0.015 + 0.07 * pick.w;
+        float byGrey = 1.0 - smoothstep(near * 0.5, near, distance(lab.yz, pick.yz));
+        float deep = (0.1 + 0.3 * pick.w) * (0.4 + 0.6 * coloured);
+        float much = mix(byGrey, byHue, coloured) * (1.0 - smoothstep(deep, deep * 2.0, abs(lab.x - pick.x)));
+        most = max(most, much);
+        vec3 tweak = uTweaks[i];
+        float lift = tweak.z * 0.6;
+        vec2 turn = vec2(cos(tweak.x), sin(tweak.x)) * tweak.y * (1.0 + min(0.0, lift));
+        vec3 to = vec3(
+            lift < 0.0 ? now.x * (1.0 + lift) : now.x + (1.0 - now.x) * lift,
+            now.y * turn.x - now.z * turn.y,
+            now.y * turn.y + now.z * turn.x
+        );
+        now = mix(now, to, much);
+    }
+    vec3 made = most > 0.0 ? fromLab(now) : c;
+    return uOnly == 1 ? mix(vec3(luma(c) * 0.35), made, most) : made;
 }
 
 float bayer(ivec2 p) {
@@ -171,9 +276,19 @@ void main() {
     bool glows = uGlow + uMist > 0.0;
     vec3 own = glows ? bright(c) : vec3(0.0);
 
+    if (uDehaze != 0.0) {
+        vec2 veil = smoothly(uVeil, lies / uSize, 0.0).rg;
+        float thick = clamp(luma(c) * veil.x + veil.y, 0.0, 1.0);
+        float times = uDehaze > 0.0 ? 1.0 / (1.0 - uDehaze * 0.85 * thick) : 1.0 + uDehaze * (0.25 + 0.5 * thick);
+        c = clamp(uAir + (c - uAir) * times, 0.0, 1.0);
+    }
+
     c *= uGain * vec3(1.0 + uWarm, 1.0, 1.0 - uWarm);
     float was = clamp(luma(c), 0.0, 1.0);
     float nudge = uLift * (1.0 - was) * (1.0 - was) * was * 4.0 + uPull * was * was;
+    // spares whatever is near black or white
+    if (uDepth != 0.0)
+        nudge += smoothly(uRelief, lies / uSize, 0.0).r * uDepth * min(1.0, 6.0 * was * (1.0 - was));
     c = (c + nudge - 0.5) * uContrast + 0.5;
     float grey = luma(c);
     c = clamp(grey + (c - grey) * uSaturation, 0.0, 1.0);
@@ -196,6 +311,9 @@ void main() {
     } else {
         c = mix(c, ink, (1.0 - max(uKeep, red)) * uStrength);
     }
+
+    if (uSwatches > 0) c = recolour(clamp(c, 0.0, 1.0));
+    if (uGraded == 1) c = grade(clamp(c, 0.0, 1.0));
 
     if (glows) {
         vec2 spot = lies / uSize;

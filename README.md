@@ -42,7 +42,7 @@ Export saves a JPEG or PNG, at full size or 2048 pixels long for sharing.
 
 ## The camera
 
-The controls live in a 3D camera at the foot of the photo. Rest the pointer on it, or tap it, and it comes apart. Click a part and its menu comes out at the side. Drag the camera to turn it.
+The controls live in a 3D camera that floats over the foot of the photo. Rest the pointer on it, or tap it, and it comes apart. Click a part and its menu comes out at the side. Drag the camera to turn it.
 
 Move off it, or turn to something else, and it folds up again but leaves the menu out. Pull the grip on the menu's edge, click it, or press Escape to put the menu away too.
 
@@ -56,13 +56,23 @@ Halation has a glow pad: a lamp in the dark. Drag round it for the glow's colour
 
 Smaller film formats glow wider.
 
-The parts are also icons along the top of the menu, for swapping between menus without opening the camera.
+The parts are also icons along the top of the menu, for swapping between menus without opening the camera. Press a slider's number, or double-click the slider, to put it back.
 
 - **Filter:** your photo in every style, and the style's shift and strength
-- **Lens:** contrast, warmth and saturation
+- **Lens:** contrast, clarity, dehaze, temp and saturation. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are below
 - **Shutter:** exposure, midtones, highlights and shadows
 - **Film:** grain, and halation: the glow film gives bright lights
 - **Body:** crop, level, turn and flip, the photo's details, the finish (Khaki or Silver), and starting over
+
+**Colour grading**, in the Lens menu, tints the shadows, midtones and highlights apart. Each has a dot on the colour wheel: drag it towards a colour, further out for a stronger tint, or double-click to put it back. A tint doesn't change how bright anything looks, and pure black and white stay clean.
+
+- **Brightness** lifts or darkens the tones in hand; lifted shadows look faded
+- **Balance** decides how many tones count as highlights, and how many as shadows
+- **Blending** is how softly the three run together
+
+It comes after the style and any selective colour, so it works with both.
+
+**Selective colour**, in the Lens menu, changes one colour and leaves the rest. Drag the ring onto a colour in the photo: everything it won't touch goes grey, so you can see what you'd get. Let go to keep it as a swatch, with its own hue, saturation, lightness and range. There's room for six. They work on the colours you see, after the style, so a colour picked in one style may not be there in another.
 
 **Auto**, beside the tone chart, moves the sliders to suit your photo and its style, then leaves them to you: exposure, midtones, highlights, shadows, contrast, saturation and shift. One undo puts them all back. It goes by what's inside the crop.
 
@@ -70,6 +80,7 @@ Press it to go by the whole picture, or drag its ring onto your subject. The pho
 
 - Thermal, Koi and Heron go for the balance of light and dark in the picture each came from, such as Koi's mostly black water
 - Every other style goes for a well-exposed photo
+- Highlights only ever come down and shadows only ever go up, as they do on most finished photos
 - A subject goes to a good middle brightness. In Koi and Heron it goes bright, like the fish and the bird; in Thermal, black if it's dark and red if it's bright
 
 ## Films
@@ -110,8 +121,15 @@ pnpm dev
 - `src/develop.glsl`: what the graphics card does to each pixel
 - `src/glow.ts`: the glow pad
 - `src/auto.ts`: finds where Auto should move the sliders
-- `src/meter.ts`: the Auto button, and the ring that drags off it
+- `src/meter.ts`: the button with a ring that drags off it, for Auto and for picking colours
+- `src/swatches.ts`: the colours picked off the photo, and their sliders
+- `src/recolour.ts`: changes one colour and leaves the rest
+- `src/grade.ts`: tints the shadows, midtones and highlights
+- `src/grader.ts`: the grading pad, and its sliders
+- `src/slider.ts`: one slider
 - `src/films.ts`: looks colours up in the films' tables, in `src/films/`
+- `src/clarity.ts`: finds the shapes in a photo, for Clarity
+- `src/haze.ts`: finds how thick the haze is across a photo, for Dehaze
 - `src/halation.ts`: gathers the bright light in a photo, for the glow
 - `src/grain.ts`: grows the film grain, in `src/grain.worker.ts` so the page stays smooth
 - `src/preview.ts`: the same colours without the grain, for the thumbnails and the tone chart

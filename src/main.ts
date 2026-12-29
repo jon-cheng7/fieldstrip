@@ -4,7 +4,7 @@ import '@fontsource/departure-mono/latin-400.css';
 import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './style.css';
-import { AUTO, meter } from './auto.ts';
+import { AUTO, meter, type Spot } from './auto.ts';
 import { button, el } from './dom.ts';
 import { buildDrop } from './drop.ts';
 import {
@@ -15,18 +15,21 @@ import {
     type FinishName,
 } from './finish.ts';
 import { framed, MOST_TILT, shaped, WHOLE, type Frame } from './frame.ts';
+import { ungraded } from './grade.ts';
 import { startHistory } from './history.ts';
 import { icon, type IconName } from './icons.ts';
-import { START, type Look } from './look.ts';
+import { START, type Look, type Swatch } from './look.ts';
 import { buildCamera } from './camera.ts';
 import { buildEngine } from './engine.ts';
-import { buildMeter, REACH } from './meter.ts';
+import { buildRing, REACH } from './meter.ts';
 import { buildPanel } from './panel.ts';
 import { openPhoto, testCard, type Photo } from './photo.ts';
 import { paint } from './preview.ts';
+import { freshSwatch } from './recolour.ts';
 import { buildSave } from './save.ts';
 import { buildStage } from './stage.ts';
 import { buildStrip } from './strip.ts';
+import { cssOf } from './swatches.ts';
 
 let photo = testCard();
 let look: Look = { ...START };
@@ -45,6 +48,10 @@ let aiming: {
     to: Look;
     next: number;
 } | null = null;
+/** while a colour is being picked: the photo as it looks before any swatch or grading */
+let picking: ImageData | null = null;
+/** the swatch whose reach is on show, with everything else greyed */
+let only: Swatch | null = null;
 let due = 0;
 /** what the tone chart shows now */
 let charted: { look?: Look; photo?: Photo } = {};
@@ -114,33 +121,103 @@ const panel = buildPanel(
             reframe(WHOLE, true);
         },
     },
-    buildMeter({
-        press: () => {
-            land();
-            glide({ ...look, ...meter(photo, frame, look)() });
+    buildRing(
+        'Auto',
+        'Press to suit the whole photo, or drag onto your subject',
+        '',
+        {
+            press: () => {
+                land();
+                glide({ ...look, ...meter(photo, frame, look)() });
+            },
+            lift: () => {
+                land();
+                const ask = meter(photo, frame, look);
+                aiming = { ask, from: look, to: look, next: 0 };
+                follow();
+            },
+            move: (x, y) => {
+                if (!aiming) return null;
+                const spot = stage.spot(x, y, REACH);
+                aiming.to = spot
+                    ? { ...aiming.from, ...aiming.ask(spot) }
+                    : aiming.from;
+                return null;
+            },
+            drop: (kept) => {
+                if (!aiming) return;
+                const { from, to, next } = aiming;
+                cancelAnimationFrame(next);
+                aiming = null;
+                glide(kept ? to : from);
+            },
         },
+    ),
+    buildRing('Drag onto a colour', '', 'fs-dropper', {
+        press: () => stage.say('Drag it onto a colour in the photo.'),
         lift: () => {
             land();
-            const ask = meter(photo, frame, look);
-            aiming = { ask, from: look, to: look, next: 0 };
-            follow();
+            picking = paint(
+                photo.sample,
+                photo.levels,
+                ungraded(look),
+                photo.stage,
+            ).image;
         },
         move: (x, y) => {
-            if (!aiming) return;
-            const spot = stage.spot(x, y, REACH);
-            aiming.to = spot
-                ? { ...aiming.from, ...aiming.ask(spot) }
-                : aiming.from;
+            const spot = stage.spot(x, y, PICK);
+            const at = spot && picking && colourIn(picking, spot);
+            showOnly(at ? freshSwatch(at) : null);
+            return at && cssOf(at);
         },
         drop: (kept) => {
-            if (!aiming) return;
-            const { from, to, next } = aiming;
-            cancelAnimationFrame(next);
-            aiming = null;
-            glide(kept ? to : from);
+            const picked = only;
+            picking = null;
+            showOnly(null);
+            if (!kept || !picked) return;
+            land();
+            change({ swatches: [...look.swatches, picked] }, true);
         },
     }),
+    showOnly,
 );
+
+/** how much of the photo a picked colour is averaged over, in css pixels */
+const PICK = 5;
+
+function colourIn(image: ImageData, { x, y, reach }: Spot): Swatch['at'] {
+    const shrunk = image.width / photo.width;
+    const place = (v: number, of: number): number =>
+        Math.min(of - 1, Math.max(0, Math.floor(v * shrunk)));
+    const sum: [number, number, number] = [0, 0, 0];
+    let count = 0;
+    for (
+        let j = place(y - reach, image.height);
+        j <= place(y + reach, image.height);
+        j++
+    )
+        for (
+            let i = place(x - reach, image.width);
+            i <= place(x + reach, image.width);
+            i++
+        ) {
+            for (const c of [0, 1, 2] as const)
+                sum[c] += image.data[(j * image.width + i) * 4 + c]!;
+            count++;
+        }
+    const [r, g, b] = sum;
+    return [
+        Math.round(r / count),
+        Math.round(g / count),
+        Math.round(b / count),
+    ];
+}
+
+function showOnly(swatch: Swatch | null): void {
+    if (only === swatch) return;
+    only = swatch;
+    redraw();
+}
 
 function wear(finish: FinishName): void {
     wearFinish(finish);
@@ -153,11 +230,21 @@ function wear(finish: FinishName): void {
 function redraw(): void {
     due ||= requestAnimationFrame(() => {
         due = 0;
-        engine?.draw(photo, frame, stage.view(), comparing ? null : look, back);
+        engine?.draw(
+            photo,
+            frame,
+            stage.view(),
+            comparing ? null : look,
+            back,
+            only,
+        );
         // the view can change without the tones, as when the camera opens
         if (charted.look === look && charted.photo === photo) return;
         charted = { look, photo };
-        panel.chart(look, paint(photo.sample, photo.levels, look).tones);
+        // the tones are counted before these
+        const plain = ungraded(look);
+        const { tones } = paint(photo.sample, photo.levels, plain, photo.stage);
+        panel.chart(look, tones);
     });
 }
 

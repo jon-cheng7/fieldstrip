@@ -11,6 +11,8 @@ export type Tint =
     | 'knob'
     | 'film'
     | 'hole'
+    /** unseen, but it can still be clicked */
+    | 'gap'
     /** one band of the filter, darkest tone first */
     | number;
 
@@ -217,6 +219,10 @@ export const PARTS: Part[] = [
         pieces: [
             ring('trim', 0.95, sixSided, 0.05),
             ring('metal', 1.05, 0.93, 0.1),
+            turned('gap', [
+                [0.5, 0],
+                [0, 0],
+            ]),
         ],
     },
     {

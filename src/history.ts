@@ -2,7 +2,8 @@
 
 import { AUTO } from './auto.ts';
 import type { Frame } from './frame.ts';
-import { START, type Look } from './look.ts';
+import { REGIONS } from './grade.ts';
+import { START, type Look, type Swatch } from './look.ts';
 import { styleOf } from './styles.ts';
 
 /** everything done to a photo */
@@ -34,10 +35,24 @@ const NAMES: Record<keyof Look, string> = {
     exposure: 'Exposure',
     midtones: 'Midtones',
     contrast: 'Contrast',
+    clarity: 'Clarity',
+    dehaze: 'Dehaze',
     highlights: 'Highlights',
     shadows: 'Shadows',
-    warmth: 'Warmth',
+    warmth: 'Temp',
     saturation: 'Saturation',
+    swatches: 'Colour',
+    darkHue: 'Shadows hue',
+    darkTint: 'Shadows tint',
+    darkLight: 'Shadows brightness',
+    midHue: 'Midtones hue',
+    midTint: 'Midtones tint',
+    midLight: 'Midtones brightness',
+    brightHue: 'Highlights hue',
+    brightTint: 'Highlights tint',
+    brightLight: 'Highlights brightness',
+    balance: 'Balance',
+    blend: 'Blending',
     grain: 'Grain',
     amount: 'Amount',
     size: 'Size',
@@ -57,6 +72,19 @@ const PAD: (keyof Look)[] = ['halation', 'hue', 'spread'];
 
 const same = (a: unknown, b: unknown): boolean =>
     JSON.stringify(a) === JSON.stringify(b);
+
+function describeSwatches(
+    was: readonly Swatch[],
+    now: readonly Swatch[],
+): [name: string, value: string] {
+    if (was.length !== now.length)
+        return ['Colour', now.length > was.length ? 'picked' : 'removed'];
+    for (const [i, swatch] of now.entries())
+        for (const key of ['hue', 'saturation', 'lightness', 'range'] as const)
+            if (swatch[key] !== was[i]![key])
+                return [`Colour ${key}`, String(swatch[key]).replace('-', '−')];
+    return ['Colour', ''];
+}
 
 function describe(before: Edit, after: Edit): [name: string, value: string] {
     const { frame: was } = before;
@@ -78,11 +106,16 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
     const within = (keys: readonly (keyof Look)[]): boolean =>
         looks.every((k) => keys.includes(k)) &&
         looks.some((k) => after.look[k] !== START[k]);
+    const tinted = REGIONS.find(({ hue, tint }) => within([hue, tint]));
+    if (rest.length && tinted)
+        return [NAMES[tinted.tint], String(after.look[tinted.tint])];
     if (rest.length && within(PAD)) return ['Glow', ''];
     if (rest.length && within(AUTO)) return ['Auto', ''];
     if (!key || rest.length) return ['Reset', ''];
     const value = after.look[key];
     if (key === 'style') return [NAMES[key], styleOf(after.look.style).name];
+    if (key === 'swatches')
+        return describeSwatches(before.look.swatches, after.look.swatches);
     if (key === 'own') return [NAMES[key], value ? 'on' : 'off'];
     return [NAMES[key], String(value).replace('-', '−')];
 }

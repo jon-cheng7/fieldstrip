@@ -22,7 +22,7 @@ export interface Drawn {
     partAt(x: number, y: number): PartName | null;
 }
 
-type Tints = Record<Exclude<Tint, number>, Vec>;
+type Tints = Record<Exclude<Tint, number | 'gap'>, Vec>;
 
 function tintsOf(finish: Finish): Tints {
     const leather = rgbOf(finish.leather);
@@ -106,10 +106,12 @@ export function drawCamera(
     const size = width * height;
     const depth = new Float32Array(size).fill(Infinity);
     const face = new Int32Array(size).fill(-1);
+    // the same for clicks, which see the gaps too
+    const touchDepth = new Float32Array(size).fill(Infinity);
+    const touch = new Int32Array(size).fill(-1);
     const normals: Vec[] = [];
-    /** which piece, part and shades each face belongs to */
+    /** which piece and shades each face belongs to */
     const pieceOf: number[] = [];
-    const partOf: number[] = [];
     const shadesOf: Vec[][] = [];
 
     const sx = [0, 0, 0];
@@ -124,9 +126,11 @@ export function drawCamera(
             const colour =
                 typeof tint === 'number'
                     ? (bands[tint] ?? ink)
-                    : mine
-                      ? tints.knob
-                      : tints[tint];
+                    : tint === 'gap'
+                      ? ink
+                      : mine
+                        ? tints.knob
+                        : tints[tint];
             const tones = shades(colour, ink);
             // the filter's bands are one sheet of glass, with no lines between
             if (typeof tint !== 'number' || tint === 0) pieces++;
@@ -167,7 +171,6 @@ export function drawCamera(
                 const id = normals.length;
                 normals.push([n[0] / long, n[1] / long, n[2] / long]);
                 pieceOf.push(pieces);
-                partOf.push(i);
                 shadesOf.push(tones);
 
                 const fromX = Math.max(0, Math.floor(Math.min(x0, x1, x2)));
@@ -194,7 +197,11 @@ export function drawCamera(
                         if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
                         const z = u * sz[0]! + v * sz[1]! + w * sz[2]!;
                         const at = y * width + x;
-                        if (z >= depth[at]!) continue;
+                        if (z < touchDepth[at]!) {
+                            touchDepth[at] = z;
+                            touch[at] = i;
+                        }
+                        if (tint === 'gap' || z >= depth[at]!) continue;
                         depth[at] = z;
                         face[at] = id;
                     }
@@ -257,8 +264,8 @@ export function drawCamera(
         pins,
         partAt: (x, y) => {
             if (x < 0 || y < 0 || x >= width || y >= height) return null;
-            const id = face[Math.floor(y) * width + Math.floor(x)]!;
-            return id < 0 ? null : PARTS[partOf[id]!]!.name;
+            const part = touch[Math.floor(y) * width + Math.floor(x)]!;
+            return part < 0 ? null : PARTS[part]!.name;
         },
     };
 }

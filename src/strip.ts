@@ -2,6 +2,7 @@
 
 import { el, pen } from './dom.ts';
 import { framed, type Frame } from './frame.ts';
+import { GRADE } from './grade.ts';
 import type { Look } from './look.ts';
 import type { Photo } from './photo.ts';
 import { paint } from './preview.ts';
@@ -19,10 +20,14 @@ const seen = (look: Look, frame: Frame): string =>
         look.exposure,
         look.midtones,
         look.contrast,
+        look.clarity,
+        look.dehaze,
         look.highlights,
         look.shadows,
         look.warmth,
         look.saturation,
+        look.swatches,
+        ...GRADE.map((dial) => look[dial]),
         frame,
     ]);
 
@@ -84,12 +89,17 @@ export function buildStrip(pick: (style: string) => void): Strip {
             flat.height = photo.thumb.height;
             const flatCtx = pen(flat);
             for (const [i, card] of cards.entries()) {
-                const { image } = paint(photo.thumb, photo.levels, {
-                    ...look,
-                    style: card.id,
-                    shift: 0,
-                    strength: 100,
-                });
+                const { image } = paint(
+                    photo.thumb,
+                    photo.levels,
+                    {
+                        ...look,
+                        style: card.id,
+                        shift: 0,
+                        strength: 100,
+                    },
+                    photo.stage,
+                );
                 flatCtx.putImageData(image, 0, 0);
                 if (melts) {
                     card.was.width = card.canvas.width;
