@@ -1,16 +1,27 @@
-// The styles. Each paints a photo's tones, darkest to lightest, in its own colours
+// The styles. Each paints a photo's tones, darkest to lightest, in its own colours, or is a real film
+
+import type { Film } from './films.ts';
+import type { Dial } from './look.ts';
 
 export interface Style {
     id: string;
     name: string;
     /** [tone 0-100, colour], darkest first */
     stops: [number, string][];
+    /** for Auto: the tone each tenth of the style's reference picture ends at, darkest first */
+    tones?: number[];
+    /** the tones a subject can be, there; it goes to whichever is nearer */
+    subject?: number[];
     /** how much of the photo's own colour survives, 0-1 */
     keep: number;
     /** how much of its reds survive on top of that, 0-1 */
     keepReds: number;
     /** black and white film has one layer, so its grain has no colour */
     oneLayer?: boolean;
+    /** a real film, which turns every colour into another; it has no stops */
+    film?: Film;
+    /** for Auto: the settings that suit a well-exposed photo, when they are not all 0 */
+    best?: Partial<Record<Dial, number>>;
 }
 
 /** the photo as it was shot */
@@ -40,6 +51,8 @@ export const STYLES: Style[] = [
             [82, '#ff7a3c'],
             [100, '#ff2a0a'],
         ],
+        tones: [0, 0, 25, 37, 44, 52, 53, 58, 69, 81, 100],
+        subject: [8, 90],
         keep: 0,
         keepReds: 0,
     },
@@ -56,8 +69,29 @@ export const STYLES: Style[] = [
             [82, '#5a78a8'],
             [100, '#2a6a8c'],
         ],
+        tones: [0, 0, 0, 10, 30, 31, 33, 41, 60, 93, 100],
+        subject: [92],
         keep: 0,
         keepReds: 0,
+    },
+    {
+        id: 'heron',
+        name: 'Heron',
+        stops: [
+            [0, '#000000'],
+            [20, '#03060c'],
+            [30, '#082b5e'],
+            [46, '#0b4488'],
+            [57, '#474fa0'],
+            [66, '#8a5ab2'],
+            [75, '#b28eb0'],
+            [84, '#b0ccbb'],
+            [100, '#d8ffd6'],
+        ],
+        tones: [1, 16, 19, 21, 25, 30, 40, 44, 47, 56, 100],
+        subject: [92],
+        keep: 0,
+        keepReds: 0.8,
     },
     {
         id: 'umbrella',
@@ -97,6 +131,46 @@ export const STYLES: Style[] = [
         keep: 0,
         keepReds: 0,
         oneLayer: true,
+    },
+    {
+        id: 'portra',
+        name: 'Portra',
+        stops: [],
+        keep: 0,
+        keepReds: 0,
+        film: 'portra',
+    },
+    {
+        id: 'kodachrome',
+        name: 'Kodachrome',
+        stops: [],
+        keep: 0,
+        keepReds: 0,
+        film: 'kodachrome',
+    },
+    {
+        id: 'phoenix',
+        name: 'Phoenix',
+        stops: [],
+        keep: 0,
+        keepReds: 0,
+        film: 'phoenix',
+        best: {
+            exposure: -26,
+            midtones: -6,
+            highlights: -32,
+            shadows: 15,
+            contrast: -52,
+            saturation: 18,
+        },
+    },
+    {
+        id: 'purple',
+        name: 'Lomo Purple',
+        stops: [],
+        keep: 0,
+        keepReds: 0,
+        film: 'purple',
     },
 ];
 

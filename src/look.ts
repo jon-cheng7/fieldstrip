@@ -9,6 +9,7 @@ export interface Look {
     shift: number;
     strength: number;
     exposure: number;
+    midtones: number;
     contrast: number;
     highlights: number;
     shadows: number;
@@ -46,6 +47,7 @@ export const START: Look = {
     shift: 0,
     strength: 100,
     exposure: 0,
+    midtones: 0,
     contrast: 0,
     highlights: 0,
     shadows: 0,

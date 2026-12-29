@@ -17,6 +17,7 @@ const TRAIL = 20;
 const seen = (look: Look, frame: Frame): string =>
     JSON.stringify([
         look.exposure,
+        look.midtones,
         look.contrast,
         look.highlights,
         look.shadows,

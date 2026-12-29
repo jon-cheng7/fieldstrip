@@ -60,9 +60,23 @@ The parts are also icons along the top of the menu, for swapping between menus w
 
 - **Filter:** your photo in every style, and the style's shift and strength
 - **Lens:** contrast, warmth and saturation
-- **Shutter:** exposure, highlights and shadows
+- **Shutter:** exposure, midtones, highlights and shadows
 - **Film:** grain, and halation: the glow film gives bright lights
 - **Body:** crop, level, turn and flip, the photo's details, the finish (Khaki or Silver), and starting over
+
+**Auto**, beside the tone chart, moves the sliders to suit your photo and its style, then leaves them to you: exposure, midtones, highlights, shadows, contrast, saturation and shift. One undo puts them all back. It goes by what's inside the crop.
+
+Press it to go by the whole picture, or drag its ring onto your subject. The photo follows as you move; let go to keep it, or let go off the photo, or press Escape, to change nothing. Zoom in first for a small subject.
+
+- Thermal, Koi and Heron go for the balance of light and dark in the picture each came from, such as Koi's mostly black water
+- Every other style goes for a well-exposed photo
+- A subject goes to a good middle brightness. In Koi and Heron it goes bright, like the fish and the bird; in Thermal, black if it's dark and red if it's bright
+
+## Films
+
+Portra, Kodachrome, Phoenix and Lomo Purple are real films, by their colours; grain and halation are yours to add. Shift works as exposure on them.
+
+Their colour tables are adapted from the [Fotufilm](https://fotufilm.com) film profiles, copyright 2026 MUAStudio Inc., and shared under the same licence, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). `src/films/LICENCE.txt` says what was changed. Photos made with them need no credit.
 
 ## Running it
 
@@ -95,6 +109,9 @@ pnpm dev
 - `src/engine.ts`: develops the photo on the graphics card
 - `src/develop.glsl`: what the graphics card does to each pixel
 - `src/glow.ts`: the glow pad
+- `src/auto.ts`: finds where Auto should move the sliders
+- `src/meter.ts`: the Auto button, and the ring that drags off it
+- `src/films.ts`: looks colours up in the films' tables, in `src/films/`
 - `src/halation.ts`: gathers the bright light in a photo, for the glow
 - `src/grain.ts`: grows the film grain, in `src/grain.worker.ts` so the page stays smooth
 - `src/preview.ts`: the same colours without the grain, for the thumbnails and the tone chart

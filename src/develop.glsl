@@ -10,6 +10,7 @@ uniform sampler2D uPhoto;
 uniform sampler2D uRamp;
 uniform sampler2DArray uGrain;
 uniform highp sampler2D uLight;
+uniform highp sampler3D uFilm;
 
 // the photo's size, and where each pixel of the framed picture lies in it
 uniform vec2 uSize;
@@ -30,6 +31,7 @@ uniform float uGain;
 uniform float uContrast;
 uniform float uLift;
 uniform float uPull;
+uniform float uBend;
 uniform float uWarm;
 uniform float uSaturation;
 uniform vec2 uLevels;
@@ -38,6 +40,8 @@ uniform float uShift;
 uniform float uStrength;
 uniform float uKeep;
 uniform float uKeepReds;
+// 1 when the style is a real film, looked up in uFilm
+uniform float uIsFilm;
 
 // 0 none, 1 film, 2 speckle, 3 dither
 uniform int uKind;
@@ -174,12 +178,24 @@ void main() {
     float grey = luma(c);
     c = clamp(grey + (c - grey) * uSaturation, 0.0, 1.0);
 
+    // midtones: black and white stay put, and colour grows less than light, or dark skin turns orange
+    float all = luma(c);
+    float times = pow(max(all, 0.001), uBend);
+    c = clamp(all * times + (c - all) * min(times, pow(times, 0.25)), 0.0, 1.0);
+
     float tone = clamp((luma(c) - uLevels.x) / (uLevels.y - uLevels.x), 0.0, 1.0);
-    if (uKind == 2) tone += stray(tone, speck, 0u) * uAmount;
+    float dust = uKind == 2 ? stray(tone, speck, 0u) * uAmount : 0.0;
+    tone += dust;
     float place = clamp(tone + uShift, 0.0, 1.0);
     vec3 ink = textureLod(uRamp, vec2((place * 255.0 + 0.5) / 256.0, 0.5), 0.0).rgb;
     float red = clamp((c.r - max(c.g, c.b)) * 3.0, 0.0, 1.0) * uKeepReds;
-    c = mix(c, ink, (1.0 - max(uKeep, red)) * uStrength);
+    if (uIsFilm > 0.5) {
+        float side = float(textureSize(uFilm, 0).x);
+        vec3 lit = clamp(c + uShift + dust, 0.0, 1.0);
+        c = mix(c, textureLod(uFilm, (lit * (side - 1.0) + 0.5) / side, 0.0).rgb, uStrength);
+    } else {
+        c = mix(c, ink, (1.0 - max(uKeep, red)) * uStrength);
+    }
 
     if (glows) {
         vec2 spot = lies / uSize;

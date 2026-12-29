@@ -4,6 +4,7 @@ import '@fontsource/departure-mono/latin-400.css';
 import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './style.css';
+import { AUTO, meter } from './auto.ts';
 import { button, el } from './dom.ts';
 import { buildDrop } from './drop.ts';
 import {
@@ -19,6 +20,7 @@ import { icon, type IconName } from './icons.ts';
 import { START, type Look } from './look.ts';
 import { buildCamera } from './camera.ts';
 import { buildEngine } from './engine.ts';
+import { buildMeter, REACH } from './meter.ts';
 import { buildPanel } from './panel.ts';
 import { openPhoto, testCard, type Photo } from './photo.ts';
 import { paint } from './preview.ts';
@@ -34,6 +36,15 @@ let back: [number, number, number] = [0, 0, 0];
 /** the photo being exported, which must stay open until it's done */
 let saving: Photo | null = null;
 let comparing = false;
+/** where Auto is taking the look, and the frame it moves on next */
+let gliding: { to: Look; next: number } | null = null;
+/** while Auto's ring is out: the look before, and the one it is asking for */
+let aiming: {
+    ask: ReturnType<typeof meter>;
+    from: Look;
+    to: Look;
+    next: number;
+} | null = null;
 let due = 0;
 /** what the tone chart shows now */
 let charted: { look?: Look; photo?: Photo } = {};
@@ -69,7 +80,10 @@ const grown = new Promise<void>((resolve, reject) => {
     grower.addEventListener('error', reject);
 });
 grown.catch(() => stage.say("The grain didn't load. Try refreshing."));
-const strip = buildStrip((style) => change({ style }, true));
+const strip = buildStrip((style) => {
+    land();
+    change({ style }, true);
+});
 const app = document.querySelector<HTMLElement>('#app')!;
 const camera = buildCamera(
     (part) => {
@@ -82,7 +96,10 @@ const camera = buildCamera(
 const panel = buildPanel(
     camera.icons,
     strip.node,
-    (part, done) => change(part, done),
+    (part, done) => {
+        land();
+        change(part, done);
+    },
     camera,
     (finish) => wear(finish),
     {
@@ -92,10 +109,37 @@ const panel = buildPanel(
         tilt: (degrees, done) => tilt(degrees, done),
         level: (on) => stage.setLevelling(on),
         startOver: () => {
+            land();
             look = { ...START };
             reframe(WHOLE, true);
         },
     },
+    buildMeter({
+        press: () => {
+            land();
+            glide({ ...look, ...meter(photo, frame, look)() });
+        },
+        lift: () => {
+            land();
+            const ask = meter(photo, frame, look);
+            aiming = { ask, from: look, to: look, next: 0 };
+            follow();
+        },
+        move: (x, y) => {
+            if (!aiming) return;
+            const spot = stage.spot(x, y, REACH);
+            aiming.to = spot
+                ? { ...aiming.from, ...aiming.ask(spot) }
+                : aiming.from;
+        },
+        drop: (kept) => {
+            if (!aiming) return;
+            const { from, to, next } = aiming;
+            cancelAnimationFrame(next);
+            aiming = null;
+            glide(kept ? to : from);
+        },
+    }),
 );
 
 function wear(finish: FinishName): void {
@@ -124,7 +168,66 @@ function change(part: Partial<Look>, done: boolean): void {
     redraw();
 }
 
+/** how long Auto takes to move the sliders, in ms */
+const GLIDE = 700;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** moves Auto's sliders part of the way between two looks, 0-1 */
+function slide(from: Look, to: Look, gone: number): void {
+    const part: Partial<Look> = {};
+    for (const dial of AUTO)
+        part[dial] = Math.round(from[dial] + (to[dial] - from[dial]) * gone);
+    change(part, false);
+    panel.sync(look);
+}
+
+/** moves the sliders to a look, then lets go of them */
+function glide(to: Look): void {
+    const from = look;
+    if (AUTO.every((dial) => from[dial] === to[dial])) return change(to, true);
+    let began: number | null = null;
+    const move = (now: number): void => {
+        began ??= now;
+        const gone = calm.matches ? 1 : (now - began) / GLIDE;
+        if (gone >= 1) return land();
+        slide(from, to, 1 - (1 - gone) ** 3);
+        gliding = { to, next: requestAnimationFrame(move) };
+    };
+    gliding = { to, next: requestAnimationFrame(move) };
+}
+
+/** how much of the way to go each frame, so the photo doesn't flicker as the ring moves */
+const CHASE = 0.3;
+
+/** keeps the look close behind whatever the ring is over */
+function follow(): void {
+    if (!aiming) return;
+    const { to } = aiming;
+    if (AUTO.some((dial) => look[dial] !== to[dial])) {
+        // near the end a share rounds to nothing, so finish it
+        const close = AUTO.every((dial) => Math.abs(look[dial] - to[dial]) < 3);
+        slide(look, to, close || calm.matches ? 1 : CHASE);
+    }
+    aiming.next = requestAnimationFrame(follow);
+}
+
+/** finishes Auto's move at once, or gives up its ring, so nothing else happens halfway */
+function land(): void {
+    if (aiming) {
+        const { from, next } = aiming;
+        cancelAnimationFrame(next);
+        aiming = null;
+        change(from, true);
+    }
+    if (!gliding) return;
+    cancelAnimationFrame(gliding.next);
+    const { to } = gliding;
+    gliding = null;
+    change(to, true);
+}
+
 function reframe(next: Frame, done: boolean): void {
+    land();
     frame = next;
     stage.reframe(frame);
     panel.frame(frame);
@@ -154,11 +257,17 @@ function sync(): void {
 
 /** undo, redo, or any step in the list */
 function go(to: number): void {
+    land();
     const edit = history.go(to);
     if (!edit) return;
     ({ look, frame } = edit);
     stage.reframe(frame);
     sync();
+}
+
+function stepBy(steps: number): void {
+    land();
+    go(history.at + steps);
 }
 
 /** gives a photo's memory back at once */
@@ -172,6 +281,7 @@ async function print(
     onPart: (done: number) => void,
 ): Promise<HTMLCanvasElement> {
     if (!engine) throw new Error('no engine');
+    land();
     const [ours, framing, looks] = [photo, frame, look];
     saving = ours;
     try {
@@ -185,6 +295,7 @@ async function print(
 }
 
 function show(next: Photo): void {
+    land();
     if (photo !== next) {
         if (photo !== saving) letGo(photo);
         frame = WHOLE;
@@ -231,8 +342,8 @@ picker.addEventListener('change', () => {
 
 const title = el('span', 'fs-title');
 const size = el('span', 'fs-size');
-const undoKey = key('undo', 'Undo', () => go(history.at - 1));
-const redoKey = key('redo', 'Redo', () => go(history.at + 1));
+const undoKey = key('undo', 'Undo', () => stepBy(-1));
+const redoKey = key('redo', 'Redo', () => stepBy(1));
 
 /** the button carries the pile itself: a plate for each change, hollow once undone */
 const pile = el('i', 'fs-pile');
@@ -332,7 +443,7 @@ window.addEventListener('keydown', (e) => {
     const on = letter === 'y' || (letter === 'z' && e.shiftKey);
     if (!back && !on) return;
     e.preventDefault();
-    go(history.at + (back ? -1 : 1));
+    stepBy(back ? -1 : 1);
 });
 window.addEventListener('dragover', (e) => {
     e.preventDefault();

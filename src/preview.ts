@@ -1,6 +1,7 @@
 // Paints a look onto a small copy of the photo, without its grain or glow, for the thumbnails and the tone chart.
 // The colours match develop.glsl, which paints the photo itself
 
+import { expose, tableOf } from './films.ts';
 import type { Look } from './look.ts';
 import { styleOf, type Style } from './styles.ts';
 
@@ -24,11 +25,21 @@ const luma = (r: number, g: number, b: number): number =>
 
 const ramps = new Map<string, Float32Array>();
 
-/** a style's colours as 256 rgb triples, 0-1 */
+/** a style's colours as 256 rgb triples, 0-1; for a film, what it makes of plain greys */
 export function rampOf(style: Style): Float32Array {
     const known = ramps.get(style.id);
     if (known) return known;
     const ramp = new Float32Array(256 * 3);
+    if (style.film) {
+        const table = tableOf(style.film);
+        const rgb = [0, 0, 0];
+        for (let i = 0; i < 256; i++) {
+            expose(table, i / 255, i / 255, i / 255, rgb);
+            ramp.set(rgb, i * 3);
+        }
+        ramps.set(style.id, ramp);
+        return ramp;
+    }
     const stops = style.stops.map(([at, hex]) => ({
         at: at / 100,
         rgb: [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255),
@@ -84,12 +95,14 @@ export function paint(source: ImageData, levels: Levels, look: Look): Painted {
 
     const style = styleOf(look.style);
     const ramp = rampOf(style);
+    const table = style.film ? tableOf(style.film) : null;
     const shift = look.shift / 200;
     const strength = look.strength / 100;
     const gain = 2 ** (look.exposure / 50 / 2.2);
     const contrast = 1 + look.contrast / 100;
     const lift = look.shadows / 200;
     const pull = look.highlights / 200;
+    const bend = 2 ** (-look.midtones / 50) - 1;
     const warm = look.warmth / 500;
     const saturation = 1 + look.saturation / 100;
     const span = levels.high - levels.low;
@@ -110,8 +123,30 @@ export function paint(source: ImageData, levels: Levels, look: Look): Painted {
         g = clamp(grey + (g - grey) * saturation);
         b = clamp(grey + (b - grey) * saturation);
 
+        const all = luma(r, g, b);
+        const times = Math.max(0.001, all) ** bend;
+        const tint = Math.min(times, times ** 0.25);
+        r = clamp(all * times + (r - all) * tint);
+        g = clamp(all * times + (g - all) * tint);
+        b = clamp(all * times + (b - all) * tint);
+
         const tone = clamp((luma(r, g, b) - levels.low) / span);
         tones[Math.min(TONES - 1, Math.floor(tone * TONES))]!++;
+
+        if (table) {
+            expose(
+                table,
+                clamp(r + shift),
+                clamp(g + shift),
+                clamp(b + shift),
+                rgb,
+            );
+            to[i] = (r + (rgb[0]! - r) * strength) * 255;
+            to[i + 1] = (g + (rgb[1]! - g) * strength) * 255;
+            to[i + 2] = (b + (rgb[2]! - b) * strength) * 255;
+            to[i + 3] = 255;
+            continue;
+        }
 
         const at = Math.round(clamp(tone + shift) * 255) * 3;
         const red = clamp((r - Math.max(g, b)) * 3) * style.keepReds;

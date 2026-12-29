@@ -2,6 +2,7 @@
 
 import source from './develop.glsl?raw';
 import { CRYSTAL, PATCH, TONE_STEPS } from './grain.ts';
+import { SIDE, tableOf, type Film } from './films.ts';
 import { framed, type Frame, type Size } from './frame.ts';
 import {
     floorOf,
@@ -109,6 +110,7 @@ export function settingsOf(
         uContrast: 1 + (look?.contrast ?? 0) / 100,
         uLift: (look?.shadows ?? 0) / 200,
         uPull: (look?.highlights ?? 0) / 200,
+        uBend: 2 ** (-(look?.midtones ?? 0) / 50) - 1,
         uWarm: (look?.warmth ?? 0) / 500,
         uSaturation: 1 + (look?.saturation ?? 0) / 100,
         uLevels: [levels.low, levels.high],
@@ -116,6 +118,7 @@ export function settingsOf(
         uStrength: (look?.strength ?? 0) / 100,
         uKeep: style.keep,
         uKeepReds: style.keepReds,
+        uIsFilm: style.film ? 1 : 0,
         uAmount: (look?.amount ?? 0) / 100,
         uRough: film ? look.roughness / 100 : 0,
         uStray: film && !style.oneLayer ? look.colour / 160 : 0,
@@ -157,6 +160,8 @@ export function buildEngine(
         as: string;
     };
     let heldRamp = '';
+    let filmTexture: WebGLTexture;
+    let heldFilm: Film | null = null;
     let hasGrain = false;
 
     const place = (name: string): WebGLUniformLocation | null => {
@@ -201,6 +206,8 @@ export function buildEngine(
             as: '',
         };
         heldRamp = '';
+        filmTexture = gl.createTexture();
+        heldFilm = null;
         hasGrain = false;
 
         for (const texture of [
@@ -218,6 +225,7 @@ export function buildEngine(
         gl.uniform1i(place('uRamp'), 1);
         gl.uniform1i(place('uGrain'), 2);
         gl.uniform1i(place('uLight'), 3);
+        gl.uniform1i(place('uFilm'), 4);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         sowGrain();
     }
@@ -357,6 +365,32 @@ export function buildEngine(
         heldRamp = style.id;
     }
 
+    function holdFilm(film: Film): void {
+        gl.activeTexture(gl.TEXTURE4);
+        gl.bindTexture(gl.TEXTURE_3D, filmTexture);
+        if (heldFilm === film) return;
+        gl.texImage3D(
+            gl.TEXTURE_3D,
+            0,
+            gl.RGB8,
+            SIDE,
+            SIDE,
+            SIDE,
+            0,
+            gl.RGB,
+            gl.UNSIGNED_BYTE,
+            tableOf(film),
+        );
+        for (const side of [
+            gl.TEXTURE_WRAP_S,
+            gl.TEXTURE_WRAP_T,
+            gl.TEXTURE_WRAP_R,
+        ])
+            gl.texParameteri(gl.TEXTURE_3D, side, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        heldFilm = film;
+    }
+
     /** draws to whatever is bound; `up` is false when rows should run downwards */
     function develop(
         subject: Subject,
@@ -372,6 +406,8 @@ export function buildEngine(
             view.scale < subject.width / subject.stage.width ? 'full' : 'stage';
         holdPhoto(which, subject[which]);
         holdRamp(look);
+        const film = look && styleOf(look.style).film;
+        if (film) holdFilm(film);
 
         const kind =
             look && look.amount > 0 && (hasGrain || look.grain === 'dither')

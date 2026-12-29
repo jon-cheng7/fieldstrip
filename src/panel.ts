@@ -130,7 +130,7 @@ function fileName(name: string): HTMLElement {
     return node;
 }
 
-/** `parts` swaps between the menus; `cards` holds the styles, for the filter's */
+/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart */
 export function buildPanel(
     parts: HTMLElement,
     cards: HTMLElement,
@@ -138,6 +138,7 @@ export function buildPanel(
     pull: Pull,
     wear: (finish: FinishName) => void,
     handling: Handling,
+    auto: HTMLElement,
 ): Panel {
     const canvas = el('canvas', 'fs-chart');
     canvas.width = TONES * 4;
@@ -202,6 +203,7 @@ export function buildPanel(
         ],
         shutter: [
             slider('Exposure', 'exposure', -100, change),
+            slider('Midtones', 'midtones', -100, change),
             slider('Highlights', 'highlights', -100, change),
             slider('Shadows', 'shadows', -100, change),
         ],
@@ -216,6 +218,22 @@ export function buildPanel(
     const nodes = (part: keyof typeof controls): Node[] =>
         controls[part].map((c) => c.node);
     const styleBody = el('fieldset', 'fs-set', ...nodes('filter'));
+    const link = (text: string, href: string): HTMLAnchorElement => {
+        const node = el('a', '', text);
+        node.href = href;
+        node.target = '_blank';
+        node.rel = 'noopener';
+        return node;
+    };
+    // the films' licence asks for this
+    const credit = el(
+        'p',
+        'fs-credit',
+        'Film colours adapted from ',
+        link('Fotufilm', 'https://fotufilm.com'),
+        ', ',
+        link('CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/'),
+    );
     const facts = el('dl', 'fs-facts');
     const shape = keyRow<Shape>(
         'Crop shape',
@@ -295,7 +313,7 @@ export function buildPanel(
         ),
         shutter: section(
             'Shutter',
-            ['exposure', 'highlights', 'shadows'],
+            ['exposure', 'midtones', 'highlights', 'shadows'],
             change,
             ...nodes('shutter'),
         ),
@@ -336,11 +354,14 @@ export function buildPanel(
         ),
     };
 
+    // below the part that scrolls, so it stays at the foot
+    menus.filter.append(credit);
+
     const inner = el(
         'div',
         'fs-inner',
         parts,
-        canvas,
+        el('div', 'fs-tones', canvas, auto),
         el('div', 'fs-menus', ...Object.values(menus)),
     );
     const node = el('aside', 'fs-panel', buildGrip(inner, pull), inner);

@@ -1,5 +1,6 @@
 // The history: every settled change, in order, with a place in it to stand
 
+import { AUTO } from './auto.ts';
 import type { Frame } from './frame.ts';
 import { START, type Look } from './look.ts';
 import { styleOf } from './styles.ts';
@@ -31,6 +32,7 @@ const NAMES: Record<keyof Look, string> = {
     shift: 'Shift',
     strength: 'Strength',
     exposure: 'Exposure',
+    midtones: 'Midtones',
     contrast: 'Contrast',
     highlights: 'Highlights',
     shadows: 'Shadows',
@@ -73,10 +75,11 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
         return ['Crop', now.shape === 'free' ? '' : now.shape];
     }
     const [key, ...rest] = looks;
-    const dragged =
-        looks.every((k) => PAD.includes(k)) &&
+    const within = (keys: readonly (keyof Look)[]): boolean =>
+        looks.every((k) => keys.includes(k)) &&
         looks.some((k) => after.look[k] !== START[k]);
-    if (dragged && rest.length) return ['Glow', ''];
+    if (rest.length && within(PAD)) return ['Glow', ''];
+    if (rest.length && within(AUTO)) return ['Auto', ''];
     if (!key || rest.length) return ['Reset', ''];
     const value = after.look[key];
     if (key === 'style') return [NAMES[key], styleOf(after.look.style).name];

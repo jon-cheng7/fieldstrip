@@ -1,0 +1,16 @@
+The colour tables in tables.bin are adapted from four of the Fotufilm film profiles:
+Portra 400, Kodachrome 64, Harman Phoenix 200 and
+LomoChrome Purple.
+
+Fotufilm film profiles, https://fotufilm.com
+Copyright 2026 MUAStudio Inc.
+Licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0),
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes: each profile's tone curves, layer couplings and dyes were worked through a simplified
+print or slide and saved as a 17 x 17 x 17 table of colours. Grain, halation and sharpness were
+left out, and the slide film's whites were made more neutral.
+
+tables.bin is shared under the same licence, CC BY-SA 4.0.
+
+The film names belong to their makers, who have no part in this and don't endorse it.

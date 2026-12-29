@@ -3,6 +3,7 @@
 // Drag from outside it to turn or flip it; with the camera's body in hand, crop it too
 
 import { el } from './dom.ts';
+import type { Spot } from './auto.ts';
 import type { View } from './engine.ts';
 import {
     cropBox,
@@ -29,6 +30,8 @@ export interface Stage {
     isClose(): boolean;
     /** screen pixels to each of the picture's */
     zoom(): number;
+    /** the photo under a ring on the page; null when its middle is off the picture */
+    spot(x: number, y: number, reach: number): Spot | null;
     /** between the whole picture and its true size, around the middle */
     toggleClose(): void;
     /** shows the whole photo with the crop marked on it */
@@ -652,6 +655,22 @@ export function buildStage(hears: StageHears): Stage {
         view: () => view,
         isClose: () => zoom !== null,
         zoom: () => zoom ?? fitted,
+        spot: (x, y, reach) => {
+            // a menu may be lying over the photo
+            if (!node.contains(document.elementFromPoint(x, y))) return null;
+            const at = under(x, y);
+            const { width, height, from, turn } = framed(size, frame);
+            if (at.x < 0 || at.y < 0 || at.x > width || at.y > height)
+                return null;
+            const edge = canvas.getBoundingClientRect();
+            if (x < edge.left || x > edge.right) return null;
+            if (y < edge.top || y > edge.bottom) return null;
+            return {
+                x: from[0] + turn[0] * at.x + turn[2] * at.y,
+                y: from[1] + turn[1] * at.x + turn[3] * at.y,
+                reach: reach * sharpness() * view.scale,
+            };
+        },
         toggleClose: () => {
             const picture = framed(size, frame);
             setClose(zoom === null, {

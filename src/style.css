@@ -646,6 +646,16 @@ body {
     margin-bottom: 12px;
 }
 
+.fs-credit {
+    flex: none;
+    padding: 8px 12px 10px;
+    font-size: 11px;
+}
+
+.fs-credit a {
+    color: inherit;
+}
+
 .fs-card {
     position: relative;
     padding: 0;
@@ -950,12 +960,60 @@ body {
     font-weight: 700;
 }
 
-.fs-chart {
-    display: block;
-    width: 100%;
-    height: 108px;
+.fs-tones {
+    display: flex;
+    align-items: center;
     padding: 12px 12px 14px;
     background: #14191c;
+    gap: 12px;
+}
+
+.fs-auto {
+    gap: 6px;
+    cursor: grab;
+    touch-action: none;
+}
+
+/* the ring that comes off it, small and then at the size it measures */
+.fs-auto i,
+.fs-meter {
+    border: 2px solid var(--fs-ink);
+    border-radius: 50%;
+}
+
+.fs-auto i {
+    width: 12px;
+    height: 12px;
+    background: radial-gradient(var(--fs-accent) 2px, transparent 2.5px);
+}
+
+.fs-auto:active,
+.fs-lifted {
+    cursor: grabbing;
+}
+
+.fs-lifted i {
+    visibility: hidden;
+}
+
+.fs-meter {
+    position: fixed;
+    z-index: 10;
+    top: -22px;
+    left: -22px;
+    width: 44px;
+    height: 44px;
+    border-color: #fff;
+    box-shadow:
+        0 0 0 2px #14191c,
+        inset 0 0 0 2px #14191c;
+    pointer-events: none;
+}
+
+.fs-chart {
+    flex: 1;
+    min-width: 0;
+    height: 82px;
     image-rendering: pixelated;
 }
 
