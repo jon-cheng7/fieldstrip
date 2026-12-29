@@ -411,6 +411,50 @@ body {
     white-space: nowrap;
 }
 
+/* the subject's ellipse, seen only when someone's about to use it */
+.fs-marks {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 0.15s;
+    pointer-events: none;
+}
+
+.fs-stage:hover .fs-marks,
+#app:has(.fs-subject:hover, .fs-subject:focus-within) .fs-marks {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .fs-marks {
+        opacity: 1;
+    }
+}
+
+.fs-oval {
+    position: absolute;
+    translate: -50% -50%;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8));
+}
+
+/* where the feather ends */
+.fs-oval i {
+    position: absolute;
+    border: 1px dashed #fff;
+    border-radius: 50%;
+}
+
+.fs-oval b {
+    position: absolute;
+    inset: calc(50% - 5px);
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: var(--fs-accent);
+}
+
 .fs-line {
     position: absolute;
     height: 0;
@@ -814,6 +858,10 @@ body {
     background-color: var(--fs-accent);
 }
 
+.fs-body > .fs-sub:first-child {
+    margin-top: 0;
+}
+
 .fs-sub {
     margin: 12px 0 4px;
     font: 400 16.5px/1 var(--fs-pixel);
@@ -932,6 +980,32 @@ body {
     touch-action: none;
 }
 
+.fs-ready {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 4px 0;
+}
+
+.fs-ready .fs-btn {
+    flex-direction: column;
+    gap: 5px;
+    height: 42px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+/* apart, unlike a row of keys */
+.fs-ready .fs-key + .fs-key {
+    margin-left: 0;
+}
+
+.fs-ready i {
+    width: calc(100% - 8px);
+    height: 8px;
+    border: 1px solid var(--fs-ink);
+}
+
 .fs-grade {
     margin-top: 4px;
 }
@@ -1024,10 +1098,7 @@ body {
     );
 }
 
-.fs-auto.fs-dropper {
-    width: 100%;
-}
-
+.fs-auto.fs-dropper,
 .fs-chips {
     display: flex;
     gap: 6px;

@@ -15,7 +15,7 @@ import {
     type FinishName,
 } from './finish.ts';
 import { framed, MOST_TILT, shaped, WHOLE, type Frame } from './frame.ts';
-import { ungraded } from './grade.ts';
+import { between, GRADE, ungraded } from './grade.ts';
 import { startHistory } from './history.ts';
 import { icon, type IconName } from './icons.ts';
 import { START, type Look, type Swatch } from './look.ts';
@@ -27,7 +27,9 @@ import { openPhoto, testCard, type Photo } from './photo.ts';
 import { paint } from './preview.ts';
 import { freshSwatch } from './recolour.ts';
 import { buildSave } from './save.ts';
+import { splitUp } from './split.ts';
 import { buildStage } from './stage.ts';
+import { streaked } from './streak.ts';
 import { buildStrip } from './strip.ts';
 import { cssOf } from './swatches.ts';
 
@@ -39,7 +41,7 @@ let back: [number, number, number] = [0, 0, 0];
 /** the photo being exported, which must stay open until it's done */
 let saving: Photo | null = null;
 let comparing = false;
-/** where Auto is taking the look, and the frame it moves on next */
+/** where Auto or a ready-made grade is taking the look, and the frame it moves on next */
 let gliding: { to: Look; next: number } | null = null;
 /** while Auto's ring is out: the look before, and the one it is asking for */
 let aiming: {
@@ -52,6 +54,8 @@ let aiming: {
 let picking: ImageData | null = null;
 /** the swatch whose reach is on show, with everything else greyed */
 let only: Swatch | null = null;
+/** what was kept sharp before the subject's ring was picked up */
+let shutterOpen = false;
 let due = 0;
 /** what the tone chart shows now */
 let charted: { look?: Look; photo?: Photo } = {};
@@ -69,6 +73,12 @@ const stage = buildStage({
         panel.levelled();
         if (slope !== null) tilt(frame.tilt - slope, true);
     },
+    subject: (part, done) => {
+        land();
+        change(part, done);
+        if (!done) panel.sync(look);
+    },
+    drawn: () => panel.drawn(),
 });
 const engine = buildEngine(stage.canvas, () => redraw());
 const grower = new Worker(new URL('./grain.worker.ts', import.meta.url), {
@@ -97,6 +107,8 @@ const camera = buildCamera(
         panel.hold(part);
         stage.setFraming(part === 'body');
         closeKey.disabled = part === 'body';
+        shutterOpen = part === 'shutter';
+        redraw();
     },
     (openness) => app.style.setProperty('--fs-open', openness.toFixed(4)),
 );
@@ -115,6 +127,7 @@ const panel = buildPanel(
         shape: (shape) => reframe(shaped(photo, frame, shape), true),
         tilt: (degrees, done) => tilt(degrees, done),
         level: (on) => stage.setLevelling(on),
+        draw: (on) => stage.setDrawing(on),
         startOver: () => {
             land();
             look = { ...START };
@@ -157,8 +170,16 @@ const panel = buildPanel(
         press: () => stage.say('Drag it onto a colour in the photo.'),
         lift: () => {
             land();
+            const { width, height, turn } = framed(photo, frame);
+            const side =
+                (Math.max(width, height) * photo.sample.width) / photo.width;
             picking = paint(
-                photo.sample,
+                splitUp(
+                    streaked(photo.sample, look, turn, side),
+                    look,
+                    turn,
+                    side,
+                ),
                 photo.levels,
                 ungraded(look),
                 photo.stage,
@@ -180,6 +201,10 @@ const panel = buildPanel(
         },
     }),
     showOnly,
+    (part) => {
+        land();
+        glide({ ...look, ...part });
+    },
 );
 
 /** how much of the photo a picked colour is averaged over, in css pixels */
@@ -238,6 +263,8 @@ function redraw(): void {
             back,
             only,
         );
+        const moves = look.streak || look.split;
+        stage.outline(shutterOpen && moves && !comparing ? look : null);
         // the view can change without the tones, as when the camera opens
         if (charted.look === look && charted.photo === photo) return;
         charted = { look, photo };
@@ -255,13 +282,16 @@ function change(part: Partial<Look>, done: boolean): void {
     redraw();
 }
 
-/** how long Auto takes to move the sliders, in ms */
+/** how long the sliders take to move by themselves, in ms */
 const GLIDE = 700;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-/** moves Auto's sliders part of the way between two looks, 0-1 */
+/** the sliders that can move by themselves */
+const GLIDERS = [...AUTO, ...GRADE] as const;
+
+/** moves those sliders part of the way between two looks, 0-1 */
 function slide(from: Look, to: Look, gone: number): void {
-    const part: Partial<Look> = {};
+    const part = between(from, to, gone);
     for (const dial of AUTO)
         part[dial] = Math.round(from[dial] + (to[dial] - from[dial]) * gone);
     change(part, false);
@@ -271,7 +301,8 @@ function slide(from: Look, to: Look, gone: number): void {
 /** moves the sliders to a look, then lets go of them */
 function glide(to: Look): void {
     const from = look;
-    if (AUTO.every((dial) => from[dial] === to[dial])) return change(to, true);
+    if (GLIDERS.every((dial) => from[dial] === to[dial]))
+        return change(to, true);
     let began: number | null = null;
     const move = (now: number): void => {
         began ??= now;
@@ -298,7 +329,7 @@ function follow(): void {
     aiming.next = requestAnimationFrame(follow);
 }
 
-/** finishes Auto's move at once, or gives up its ring, so nothing else happens halfway */
+/** finishes any move at once, or gives up its ring, so nothing else happens halfway */
 function land(): void {
     if (aiming) {
         const { from, next } = aiming;
@@ -386,6 +417,7 @@ function show(next: Photo): void {
     if (photo !== next) {
         if (photo !== saving) letGo(photo);
         frame = WHOLE;
+        look = { ...look, still: null };
     }
     photo = next;
     history = startHistory({ look, frame });

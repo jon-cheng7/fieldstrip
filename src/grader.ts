@@ -1,8 +1,16 @@
 // The grading pad: a colour wheel with a dot each for the shadows, midtones and highlights.
 // Drag a dot towards a colour; the further out, the stronger the tint
 
-import { el, pen } from './dom.ts';
-import { DEEPEST, gradeOf, REGIONS } from './grade.ts';
+import { button, el, pen } from './dom.ts';
+import {
+    DEEPEST,
+    grading,
+    hasRegions,
+    PLAIN,
+    READY,
+    readyIn,
+    REGIONS,
+} from './grade.ts';
 import { keyRow } from './keys.ts';
 import { START, type Look } from './look.ts';
 import type { Change } from './panel.ts';
@@ -21,7 +29,24 @@ const FACES = ['#14191c', '#8c8c8c', '#fff'];
 
 const round = (hue: number): number => (Math.round(hue) + 360) % 360;
 
-export function buildGrader(change: Change): {
+/** what a ready-made grade does to plain greys, dark to light */
+function strip(grade: Partial<Look>): HTMLElement {
+    const node = el('i');
+    const recolour = grading({ ...START, ...grade });
+    const stops = [0.1, 0.3, 0.5, 0.7, 0.9].map((v) => {
+        const rgb = [v, v, v];
+        recolour?.(rgb);
+        return `rgb(${rgb.map((c) => Math.round(c * 255)).join(' ')})`;
+    });
+    node.style.background = `linear-gradient(to right, ${stops.join(', ')})`;
+    return node;
+}
+
+/** `glide` moves the dots and sliders there instead of jumping */
+export function buildGrader(
+    change: Change,
+    glide: (part: Partial<Look>) => void,
+): {
     node: HTMLElement;
     sync(look: Look): void;
 } {
@@ -58,14 +83,32 @@ export function buildGrader(change: Change): {
     const light = buildSlider('Brightness', -100, 0, (value, done) =>
         set({ [region().light]: value }, done),
     );
+    const vivid = buildSlider('Vividness', -100, 0, (value, done) =>
+        set({ vivid: value }, done),
+    );
     const balance = buildSlider('Balance', -100, START.balance, (value, done) =>
         set({ balance: value }, done),
     );
     const blend = buildSlider('Blending', 0, START.blend, (value, done) =>
         set({ blend: value }, done),
     );
-    // these do nothing until something is graded
+    // these do nothing until a region is graded
     const fine = el('fieldset', 'fs-set', balance.node, blend.node);
+
+    const ready = READY.map(({ name, grade }) => {
+        const node = button(
+            '',
+            () =>
+                glide(readyIn(look) === name ? PLAIN : { ...PLAIN, ...grade }),
+            'fs-btn fs-key',
+        );
+        node.append(name, strip(grade));
+        node.title = 'Press again to clear';
+        return { name, node };
+    });
+    const shelf = el('div', 'fs-ready', ...ready.map((r) => r.node));
+    shelf.setAttribute('role', 'group');
+    shelf.setAttribute('aria-label', 'Ready-made grades');
 
     /** where a region's dot is, from the middle */
     function dot(i: number): { x: number; y: number } {
@@ -129,10 +172,14 @@ export function buildGrader(change: Change): {
     function show(): void {
         const { name, tint, light: lit } = region();
         keys.press(held);
+        const worn = readyIn(look);
+        for (const r of ready)
+            r.node.setAttribute('aria-pressed', String(r.name === worn));
         light.show(look[lit]);
+        vivid.show(look.vivid);
         balance.show(look.balance);
         blend.show(look.blend);
-        fine.disabled = !gradeOf(look);
+        fine.disabled = !hasRegions(look);
         canvas.setAttribute('aria-label', `${name} tint`);
         canvas.setAttribute('aria-valuenow', String(look[tint]));
         draw();
@@ -212,7 +259,16 @@ export function buildGrader(change: Change): {
     new ResizeObserver(draw).observe(canvas);
 
     return {
-        node: el('div', '', keys.node, canvas, light.node, fine),
+        node: el(
+            'div',
+            '',
+            shelf,
+            keys.node,
+            canvas,
+            light.node,
+            vivid.node,
+            fine,
+        ),
         sync: (next) => {
             look = next;
             show();

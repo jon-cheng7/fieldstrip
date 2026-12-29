@@ -9,11 +9,14 @@ import { buildGrader } from './grader.ts';
 import { MOST_TILT, type Frame, type Shape } from './frame.ts';
 import { icon, type IconName } from './icons.ts';
 import { keyRow } from './keys.ts';
+import { buildLeaker } from './leaker.ts';
 import { START, type Dial, type Look, type Swatch } from './look.ts';
 import type { PartName } from './model.ts';
 import type { Photo } from './photo.ts';
 import { TONES, toneColour } from './preview.ts';
+import { buildShaker } from './shaker.ts';
 import { buildSlider, buildValue } from './slider.ts';
+import { buildSplitter } from './splitter.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
 import { buildSwatches } from './swatches.ts';
 
@@ -29,6 +32,8 @@ export interface Handling {
     tilt(degrees: number, done: boolean): void;
     /** starts or stops drawing a line to level by */
     level(on: boolean): void;
+    /** the next drag on the photo draws around the subject */
+    draw(on: boolean): void;
     startOver(): void;
 }
 
@@ -38,6 +43,8 @@ export interface Panel {
     frame(frame: Frame): void;
     /** the line is drawn, or given up */
     levelled(): void;
+    /** the subject's ellipse is drawn */
+    drawn(): void;
     /** shows a part's menu; null once the camera is shut */
     hold(part: PartName | null): void;
     describe(photo: Photo): void;
@@ -61,6 +68,11 @@ function slider(
     );
     return { node, sync: (look) => show(look[dial]) };
 }
+
+const heading = (name: string): Control => ({
+    node: el('h3', 'fs-sub', name),
+    sync: () => {},
+});
 
 function choice<K extends 'grain' | 'format'>(
     name: string,
@@ -113,7 +125,7 @@ function fileName(name: string): HTMLElement {
     return node;
 }
 
-/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `dropper` picks colours, which `only` shows */
+/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `dropper` picks colours, which `only` shows; `glide` moves the sliders to a look */
 export function buildPanel(
     parts: HTMLElement,
     cards: HTMLElement,
@@ -124,6 +136,7 @@ export function buildPanel(
     auto: HTMLElement,
     dropper: HTMLButtonElement,
     only: (swatch: Swatch | null) => void,
+    glide: (part: Partial<Look>) => void,
 ): Panel {
     const canvas = el('canvas', 'fs-chart');
     canvas.width = TONES * 4;
@@ -176,27 +189,90 @@ export function buildPanel(
         slider('Threshold', 'threshold', 0, shine),
         slider('Mist', 'mist', 0, shine),
     ];
+    const edges = [
+        slider('Size', 'vignetteSize', 0, change),
+        slider('Softness', 'vignetteSoft', 0, change),
+    ];
+    // these do nothing without a vignette
+    const edgeBody = el('fieldset', 'fs-set', ...edges.map((c) => c.node));
+    const setDrawing = (on: boolean): void => {
+        drawKey.setAttribute('aria-pressed', String(on));
+        handling.draw(on);
+    };
+    const drawKey = button(
+        'Draw around your subject',
+        () => setDrawing(drawKey.getAttribute('aria-pressed') !== 'true'),
+        'fs-btn fs-key fs-wide',
+    );
+    const feather = slider('Feather', 'feather', 0, change);
+    const invert = el('input', 'fs-tick');
+    invert.type = 'checkbox';
+    invert.addEventListener('change', () =>
+        change({ invert: invert.checked }, true),
+    );
+    const kept = el(
+        'div',
+        '',
+        feather.node,
+        el('label', 'fs-check', invert, 'Invert'),
+        button(
+            'Clear subject',
+            () => change({ still: null }, true),
+            'fs-btn fs-wide',
+        ),
+    );
+    // there's nothing to keep sharp until something moves
+    const subject = el('fieldset', 'fs-set fs-subject', drawKey, kept);
     const controls: Record<Exclude<PartName, 'body'>, Control[]> = {
         filter: [
             slider('Shift', 'shift', -100, change),
             slider('Strength', 'strength', 0, change),
         ],
         lens: [
-            slider('Contrast', 'contrast', -100, change),
-            slider('Clarity', 'clarity', -100, change),
-            slider('Dehaze', 'dehaze', -100, change),
-            slider('Temp', 'warmth', -100, change),
-            slider('Saturation', 'saturation', -100, change),
-            { node: el('h3', 'fs-sub', 'Colour grading'), sync: () => {} },
-            buildGrader(change),
-            { node: el('h3', 'fs-sub', 'Selective colour'), sync: () => {} },
-            buildSwatches(dropper, change, only),
-        ],
-        shutter: [
+            heading('Light'),
             slider('Exposure', 'exposure', -100, change),
+            slider('Contrast', 'contrast', -100, change),
             slider('Midtones', 'midtones', -100, change),
             slider('Highlights', 'highlights', -100, change),
             slider('Shadows', 'shadows', -100, change),
+            heading('Detail'),
+            slider('Clarity', 'clarity', -100, change),
+            slider('Dehaze', 'dehaze', -100, change),
+            heading('Colour'),
+            slider('Temp', 'warmth', -100, change),
+            slider('Saturation', 'saturation', -100, change),
+            heading('Colour grading'),
+            buildGrader(change, glide),
+            heading('Selective colour'),
+            buildSwatches(dropper, change, only),
+        ],
+        shutter: [
+            heading('Vignette'),
+            slider('Amount', 'vignette', -100, change),
+            {
+                node: edgeBody,
+                sync: (look) => {
+                    edgeBody.disabled = !look.vignette;
+                    for (const c of edges) c.sync(look);
+                },
+            },
+            heading('Long exposure'),
+            buildShaker(change),
+            heading('Colour split'),
+            buildSplitter(change),
+            heading('Subject'),
+            {
+                node: subject,
+                sync: (look) => {
+                    subject.disabled = !look.streak && !look.split;
+                    if (subject.disabled) setDrawing(false);
+                    kept.hidden = !look.still;
+                    feather.sync(look);
+                    invert.checked = look.invert;
+                },
+            },
+            heading('Light leak'),
+            buildLeaker(change),
         ],
         film: [
             kind,
@@ -300,6 +376,10 @@ export function buildPanel(
         lens: section(
             'Lens',
             [
+                'exposure',
+                'midtones',
+                'highlights',
+                'shadows',
                 'contrast',
                 'clarity',
                 'dehaze',
@@ -313,7 +393,23 @@ export function buildPanel(
         ),
         shutter: section(
             'Shutter',
-            ['exposure', 'midtones', 'highlights', 'shadows'],
+            [
+                'split',
+                'splitWay',
+                'vignette',
+                'vignetteSize',
+                'vignetteSoft',
+                'streak',
+                'way',
+                'still',
+                'feather',
+                'invert',
+                'leak',
+                'leakWay',
+                'leakLight',
+                'leakHue',
+                'leakShape',
+            ],
             change,
             ...nodes('shutter'),
         ),
@@ -377,6 +473,7 @@ export function buildPanel(
         hold: (part) => {
             node.inert = !part;
             if (part !== 'body') setLevelling(false);
+            if (part !== 'shutter') setDrawing(false);
             if (!part) return;
             for (const [name, menu] of Object.entries(menus))
                 menu.hidden = name !== part;
@@ -387,6 +484,7 @@ export function buildPanel(
             tiltValue.show(`${frame.tilt.toFixed(1).replace('-', '−')}°`);
         },
         levelled: () => setLevelling(false),
+        drawn: () => setDrawing(false),
         wear: finish.press,
         describe: (photo) => {
             const rows = [

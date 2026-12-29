@@ -17,9 +17,13 @@ import {
 import { gradeOf } from './grade.ts';
 import type { Format, Look, Swatch } from './look.ts';
 import { hazeOf } from './haze.ts';
+import { leakOf } from './leak.ts';
 import { rampOf, type Levels } from './preview.ts';
 import { MOST, pack } from './recolour.ts';
+import { splitOf } from './split.ts';
+import { streakOf } from './streak.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
+import { keptOf } from './subject.ts';
 
 /** the part of the framed picture on show */
 export interface View {
@@ -288,7 +292,10 @@ export function buildEngine(
         hasGrain = true;
     }
 
-    function holdPhoto(which: 'full' | 'stage', image: Subject['full']): void {
+    function holdPhoto(
+        which: keyof typeof photos,
+        image: Subject['full'],
+    ): void {
         const held = photos[which];
         flat(0, held.texture);
         if (held.image === image) return;
@@ -486,7 +493,12 @@ export function buildEngine(
         gl.uniform1i(place('uGraded'), grade ? 1 : 0);
         if (grade) {
             gl.uniform3fv(place('uTints'), grade.tints);
-            gl.uniform2f(place('uRegions'), grade.middle, grade.soft);
+            gl.uniform3f(
+                place('uRegions'),
+                grade.middle,
+                grade.soft,
+                grade.vivid,
+            );
         }
 
         const kind =
@@ -511,7 +523,32 @@ export function buildEngine(
         const size = (share: number): number =>
             Math.min(HALVES, Math.max(0, Math.log2((share * spread) / 0.76)));
         gl.uniformMatrix2fv(place('uTurn'), false, picture.turn);
+        const kept = look && keptOf(look, subject);
+        gl.uniform3f(
+            place('uStill'),
+            kept?.x ?? 0,
+            kept?.y ?? 0,
+            kept ? kept.fade * (kept.invert ? -1 : 1) : 0,
+        );
+        if (kept) gl.uniformMatrix2fv(place('uStillTurn'), false, kept.into);
+        const leak = look && !only ? leakOf(look, picture) : null;
+        gl.uniform1i(place('uLeaks'), leak ? 1 : 0);
+        if (leak) {
+            gl.uniform4f(place('uLeak'), ...leak.side, leak.edge, leak.reach);
+            gl.uniform2f(place('uLeakKind'), leak.light, leak.shape);
+            gl.uniform3f(place('uLeakInk'), ...leak.ink);
+        }
         const settings: Settings = {
+            uPicture: [picture.width, picture.height],
+            uVignette: look && !only ? look.vignette / 100 : 0,
+            uVignetteFrom: 0.9 - (look?.vignetteSize ?? 0) * 0.009,
+            uVignetteSoft: 0.15 + (look?.vignetteSoft ?? 0) * 0.0085,
+            uSplit: look
+                ? splitOf(look, Math.max(picture.width, picture.height))
+                : [0, 0],
+            uStreak: look
+                ? streakOf(look, Math.max(picture.width, picture.height))
+                : [0, 0],
             ...settingsOf(picture, subject.levels, look),
             uSize: [subject.width, subject.height],
             uFrom: picture.from,

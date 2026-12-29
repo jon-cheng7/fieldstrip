@@ -29,6 +29,16 @@ uniform float uHigh;
 uniform float uUp;
 uniform float uPhotoLod;
 
+// the long exposure: from a streak's middle to its end in picture pixels
+uniform vec2 uStreak;
+// the colour split: how far red goes in picture pixels; blue goes the other way
+uniform vec2 uSplit;
+// the subject, which stays put: its middle in the photo's pixels and how far its edge fades, 0 for none
+// and below 0 when it's all that moves,
+// then what makes its ellipse a circle of 1
+uniform vec3 uStill;
+uniform mat2 uStillTurn;
+
 uniform float uGain;
 uniform float uContrast;
 uniform float uLift;
@@ -57,10 +67,10 @@ uniform vec3 uTweaks[MOST];
 // 1 to grey everything they don't reach
 uniform int uOnly;
 
-// 1 when graded: the tints for shadows, midtones and highlights with their light, then the middle tone and the blending
+// 1 when graded: the tints for shadows, midtones and highlights with their light, then the middle tone, the blending and how vivid all colours are
 uniform int uGraded;
 uniform vec3 uTints[3];
-uniform vec2 uRegions;
+uniform vec3 uRegions;
 
 // 0 none, 1 film, 2 speckle, 3 dither
 uniform int uKind;
@@ -80,6 +90,20 @@ uniform vec2 uGlowSizes;
 uniform float uGlowOwn;
 uniform float uThreshold;
 uniform float uMist;
+
+// the framed picture's size
+uniform vec2 uPicture;
+
+// darkens the edges below 0 and pales them above, from where, and over how far; a corner is 1 from the middle
+uniform float uVignette;
+uniform float uVignetteFrom;
+uniform float uVignetteSoft;
+
+// 1 when light leaks in: the side it comes from, how far off that is and how far in it comes, then its light and shape
+uniform int uLeaks;
+uniform vec4 uLeak;
+uniform vec2 uLeakKind;
+uniform vec3 uLeakInk;
 
 out vec4 colour;
 
@@ -159,6 +183,67 @@ vec3 smoothly(highp sampler2D from, vec2 at, float size) {
         + far.y * (near.x * textureLod(from, vec2(a.x, b.y), size).rgb + far.x * textureLod(from, b, size).rgb);
 }
 
+// how much a place in the photo moved, 0-1; matches stirred() in subject.ts
+float moves(vec2 lies) {
+    if (uStill.z == 0.0) return 1.0;
+    float beyond = smoothstep(1.0, 1.0 + abs(uStill.z), length(uStillTurn * (lies - uStill.xy)));
+    return uStill.z < 0.0 ? 1.0 - beyond : beyond;
+}
+
+// how much a point of a streak counts, from -1 to 1 along it
+float counts(vec2 lies, float t) {
+    if (any(lessThan(lies, vec2(0.0))) || any(greaterThan(lies, uSize))) return 0.0;
+    return (1.0 - smoothstep(0.6, 1.1, abs(t))) * max(0.001, moves(lies));
+}
+
+// the photo with the shutter held open; matches streaked() in streak.ts
+vec3 expose(vec2 lies, vec2 along, float jitter) {
+    float far = length(along) * 2.0;
+    vec3 plain = textureLod(uPhoto, lies / uSize, uPhotoLod).rgb;
+    if (far < uScale) return plain;
+    int steps = int(clamp(far / uScale / 1.5, 2.0, 96.0));
+    float texels = far / float(steps) * float(textureSize(uPhoto, 0).x) / uSize.x;
+    float lod = max(uPhotoLod, log2(texels) - 1.0);
+    vec3 sum = vec3(0.0);
+    float all = 0.0;
+    for (int i = 0; i < steps; i++) {
+        float t = (float(i) + jitter) / float(steps) * 2.0 - 1.0;
+        vec2 spot = lies + along * t;
+        float much = counts(spot, t);
+        if (much == 0.0) continue;
+        // lights were brighter than the photo could hold, so they leave trails
+        vec3 real = pow(textureLod(uPhoto, spot / uSize, lod).rgb, vec3(2.2));
+        sum += real / (1.0 - 0.8 * real) * much;
+        all += much;
+    }
+    if (all == 0.0) return plain;
+    sum /= all;
+    return pow(sum / (1.0 + 0.8 * sum), vec3(1.0 / 2.2));
+}
+
+// where a colour that moved came from, past the edges as if mirrored; matches splitUp() in split.ts
+vec2 apart(vec2 lies, vec2 far) {
+    far *= moves(lies);
+    // nor does it take any of the sharp subject's colour
+    vec2 spot = lies + far * moves(lies + far);
+    return uSize - abs(uSize - abs(spot));
+}
+
+// a small texture, streaked as the photo is
+vec2 smear(highp sampler2D from, vec2 lies, vec2 along, float jitter) {
+    if (length(along) * 2.0 < uScale) return smoothly(from, lies / uSize, 0.0).rg;
+    vec2 sum = vec2(0.0);
+    float all = 0.0001;
+    for (int i = 0; i < 24; i++) {
+        float t = (float(i) + jitter) / 12.0 - 1.0;
+        vec2 spot = lies + along * t;
+        float much = counts(spot, t);
+        sum += textureLod(from, spot / uSize, 0.0).rg * much;
+        all += much;
+    }
+    return sum / all;
+}
+
 vec3 lightAt(vec2 at, float size) {
     vec3 all = smoothly(uLight, at, size);
     return uGlowOwn > 0.5 ? all : all.rrr;
@@ -215,7 +300,7 @@ vec3 grade(vec3 c) {
     float dark = 1.0 - smoothstep(low - uRegions.y, low + uRegions.y, lab.x);
     float light = smoothstep(high - uRegions.y, high + uRegions.y, lab.x);
     vec3 tint = dark * uTints[0] + max(0.0, 1.0 - dark - light) * uTints[1] + light * uTints[2];
-    return fromLab(vec3(clamp(lab.x + tint.z, 0.0, 1.0), lab.yz + tint.xy));
+    return fromLab(vec3(clamp(lab.x + tint.z, 0.0, 1.0), lab.yz * uRegions.z + tint.xy));
 }
 
 // matches recolouring() in recolour.ts
@@ -251,6 +336,39 @@ vec3 recolour(vec3 c) {
     return uOnly == 1 ? mix(vec3(luma(c) * 0.35), made, most) : made;
 }
 
+// the light round a place, streaked too
+vec3 glowAt(vec2 lies, vec2 along, float size) {
+    if (length(along) * 2.0 < uScale) return softLight(lies / uSize, size);
+    vec3 sum = vec3(0.0);
+    float all = 0.0001;
+    for (int i = 0; i < 12; i++) {
+        float t = (float(i) + 0.5) / 6.0 - 1.0;
+        vec2 spot = lies + along * t;
+        float much = counts(spot, t);
+        sum += softLight(spot / uSize, size) * much;
+        all += much;
+    }
+    return sum / all;
+}
+
+float ripple(float u) {
+    float shape = uLeakKind.y;
+    return 0.5 + 0.25 * sin(u * 5.0 + shape * 1.7) + 0.15 * sin(u * 11.0 + shape * 2.9) + 0.1 * sin(u * 19.0 + shape * 4.1);
+}
+
+// matches leakAt() in leak.ts
+float leaked(vec2 p) {
+    float reach = uLeak.w;
+    float deep = max(0.0, 0.5 - dot(p, uLeak.xy) / uLeak.z / 2.0);
+    float u = p.y * uLeak.x - p.x * uLeak.y;
+    float wide = reach * (0.35 + 0.9 * ripple(u));
+    float wash = exp(-1.5 * deep * deep / (wide * wide));
+    // where most of it gets in
+    float off = (u - (fract(uLeakKind.y * 0.618) - 0.5) * 0.7) / 0.16;
+    float core = exp(-off * off) * exp(-deep / reach / 0.35);
+    return uLeakKind.x * (wash * (0.3 + 0.9 * ripple(u + 3.0)) + core * 5.0);
+}
+
 float bayer(ivec2 p) {
     int x = p.x ^ p.y;
     int v = 0;
@@ -272,12 +390,21 @@ void main() {
     vec2 from = at;
     if (uKind == 1)
         from += vec2(stray(0.5, speck, 11u), stray(0.5, speck, 12u)) * uCrystal * 2.5 * uAmount;
-    vec3 c = textureLod(uPhoto, (uFrom + uTurn * from) / uSize, uPhotoLod).rgb;
+    vec2 along = uTurn * uStreak * moves(lies);
+    // each pixel starts its streak a little apart, or the steps would show
+    float jitter = float(scramble(ivec2(floor(at / uScale)), 7u) & 1023u) / 1024.0;
+    vec2 spot = uFrom + uTurn * from;
+    vec3 c = expose(spot, along, jitter);
+    if (uSplit != vec2(0.0)) {
+        vec2 far = uTurn * uSplit;
+        c.r = expose(apart(spot, -far), along, jitter).r;
+        c.b = expose(apart(spot, far), along, jitter).b;
+    }
     bool glows = uGlow + uMist > 0.0;
     vec3 own = glows ? bright(c) : vec3(0.0);
 
     if (uDehaze != 0.0) {
-        vec2 veil = smoothly(uVeil, lies / uSize, 0.0).rg;
+        vec2 veil = smear(uVeil, lies, along, jitter);
         float thick = clamp(luma(c) * veil.x + veil.y, 0.0, 1.0);
         float times = uDehaze > 0.0 ? 1.0 / (1.0 - uDehaze * 0.85 * thick) : 1.0 + uDehaze * (0.25 + 0.5 * thick);
         c = clamp(uAir + (c - uAir) * times, 0.0, 1.0);
@@ -288,7 +415,7 @@ void main() {
     float nudge = uLift * (1.0 - was) * (1.0 - was) * was * 4.0 + uPull * was * was;
     // spares whatever is near black or white
     if (uDepth != 0.0)
-        nudge += smoothly(uRelief, lies / uSize, 0.0).r * uDepth * min(1.0, 6.0 * was * (1.0 - was));
+        nudge += smear(uRelief, lies, along, jitter).r * uDepth * min(1.0, 6.0 * was * (1.0 - was));
     c = (c + nudge - 0.5) * uContrast + 0.5;
     float grey = luma(c);
     c = clamp(grey + (c - grey) * uSaturation, 0.0, 1.0);
@@ -315,10 +442,18 @@ void main() {
     if (uSwatches > 0) c = recolour(clamp(c, 0.0, 1.0));
     if (uGraded == 1) c = grade(clamp(c, 0.0, 1.0));
 
+    if (uVignette != 0.0) {
+        float away = length((at / uPicture - 0.5) * 2.0) / sqrt(2.0);
+        float much = smoothstep(uVignetteFrom, uVignetteFrom + uVignetteSoft, away) * uVignette;
+        vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2));
+        // three stops at most, as a lens loses light
+        lit = much < 0.0 ? lit * exp2(much * 3.0) : mix(lit, vec3(1.0), much * 0.85);
+        c = pow(lit, vec3(1.0 / 2.2));
+    }
+
     if (glows) {
-        vec2 spot = lies / uSize;
-        vec3 near = softLight(spot, uGlowSizes.x);
-        vec3 far = softLight(spot, uGlowSizes.y);
+        vec3 near = glowAt(lies, along, uGlowSizes.x);
+        vec3 far = glowAt(lies, along, uGlowSizes.y);
         float gain = pow(uGain, 2.2);
         // only what spills past the light itself, so a bright sky isn't tinted all over
         vec3 spill = max(vec3(0.0), 0.6 * near + 0.4 * far - own);
@@ -329,6 +464,12 @@ void main() {
         vec3 veil = 1.0 - exp(-(0.4 * near + 0.6 * far) * uMist * 3.0 * gain);
         lit += (1.0 - lit) * veil * mix(vec3(1.0), uGlowTint, 0.3);
         c = pow(lit, vec3(1.0 / 2.2));
+    }
+
+    if (uLeaks == 1) {
+        float lands = leaked((at - uPicture * 0.5) / max(uPicture.x, uPicture.y));
+        vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2));
+        c = pow(1.0 - (1.0 - lit) * exp(-lands * uLeakInk), vec3(1.0 / 2.2));
     }
 
     if (uKind == 1) {

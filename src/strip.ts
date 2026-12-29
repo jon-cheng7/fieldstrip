@@ -6,6 +6,8 @@ import { GRADE } from './grade.ts';
 import type { Look } from './look.ts';
 import type { Photo } from './photo.ts';
 import { paint } from './preview.ts';
+import { splitUp } from './split.ts';
+import { streaked } from './streak.ts';
 import { STYLES } from './styles.ts';
 
 /** a thumbnail's long side */
@@ -27,6 +29,13 @@ const seen = (look: Look, frame: Frame): string =>
         look.warmth,
         look.saturation,
         look.swatches,
+        look.split,
+        look.splitWay,
+        look.streak,
+        look.way,
+        look.still,
+        look.feather,
+        look.invert,
         ...GRADE.map((dial) => look[dial]),
         frame,
     ]);
@@ -84,13 +93,20 @@ export function buildStrip(pick: (style: string) => void): Strip {
             const small = LONG / Math.max(width, height);
             const shrunk = photo.thumb.width / photo.width;
             const [a, b, c, d] = turn;
+            const side = Math.max(width, height) * shrunk;
+            const thumb = splitUp(
+                streaked(photo.thumb, look, turn, side),
+                look,
+                turn,
+                side,
+            );
             const flat = el('canvas');
             flat.width = photo.thumb.width;
             flat.height = photo.thumb.height;
             const flatCtx = pen(flat);
             for (const [i, card] of cards.entries()) {
                 const { image } = paint(
-                    photo.thumb,
+                    thumb,
                     photo.levels,
                     {
                         ...look,

@@ -2,7 +2,7 @@
 
 import { AUTO } from './auto.ts';
 import type { Frame } from './frame.ts';
-import { REGIONS } from './grade.ts';
+import { GRADE, readyIn, REGIONS } from './grade.ts';
 import { START, type Look, type Swatch } from './look.ts';
 import { styleOf } from './styles.ts';
 
@@ -51,8 +51,24 @@ const NAMES: Record<keyof Look, string> = {
     brightHue: 'Highlights hue',
     brightTint: 'Highlights tint',
     brightLight: 'Highlights brightness',
+    vivid: 'Vividness',
     balance: 'Balance',
     blend: 'Blending',
+    streak: 'Long exposure',
+    way: 'Streak direction',
+    still: 'Subject',
+    feather: 'Subject feather',
+    invert: 'Subject invert',
+    split: 'Colour split',
+    splitWay: 'Split direction',
+    vignette: 'Vignette',
+    vignetteSize: 'Vignette size',
+    vignetteSoft: 'Vignette softness',
+    leak: 'Light leak',
+    leakWay: 'Leak side',
+    leakLight: 'Leak brightness',
+    leakHue: 'Leak hue',
+    leakShape: 'Leak shape',
     grain: 'Grain',
     amount: 'Amount',
     size: 'Size',
@@ -106,9 +122,17 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
     const within = (keys: readonly (keyof Look)[]): boolean =>
         looks.every((k) => keys.includes(k)) &&
         looks.some((k) => after.look[k] !== START[k]);
+    const ready = readyIn(after.look);
+    if (rest.length && ready && within(GRADE)) return ['Grade', ready];
     const tinted = REGIONS.find(({ hue, tint }) => within([hue, tint]));
     if (rest.length && tinted)
         return [NAMES[tinted.tint], String(after.look[tinted.tint])];
+    if (rest.length && within(['streak', 'way']))
+        return [NAMES.streak, String(after.look.streak)];
+    if (rest.length && within(['leak', 'leakWay']))
+        return [NAMES.leak, String(after.look.leak)];
+    if (rest.length && within(['split', 'splitWay']))
+        return [NAMES.split, String(after.look.split)];
     if (rest.length && within(PAD)) return ['Glow', ''];
     if (rest.length && within(AUTO)) return ['Auto', ''];
     if (!key || rest.length) return ['Reset', ''];
@@ -116,7 +140,10 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
     if (key === 'style') return [NAMES[key], styleOf(after.look.style).name];
     if (key === 'swatches')
         return describeSwatches(before.look.swatches, after.look.swatches);
-    if (key === 'own') return [NAMES[key], value ? 'on' : 'off'];
+    if (key === 'leakShape') return [NAMES[key], ''];
+    if (key === 'still') return [NAMES[key], value ? '' : 'removed'];
+    if (key === 'own' || key === 'invert')
+        return [NAMES[key], value ? 'on' : 'off'];
     return [NAMES[key], String(value).replace('-', '−')];
 }
 

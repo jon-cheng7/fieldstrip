@@ -59,14 +59,27 @@ Smaller film formats glow wider.
 The parts are also icons along the top of the menu, for swapping between menus without opening the camera. Press a slider's number, or double-click the slider, to put it back.
 
 - **Filter:** your photo in every style, and the style's shift and strength
-- **Lens:** contrast, clarity, dehaze, temp and saturation. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are below
-- **Shutter:** exposure, midtones, highlights and shadows
+- **Lens:** every tweak to the photo: exposure, contrast, midtones, highlights, shadows, clarity, dehaze, temp and saturation. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are below
+- **Shutter:** effects: vignette, long exposure, colour split and light leaks, as below
 - **Film:** grain, and halation: the glow film gives bright lights
 - **Body:** crop, level, turn and flip, the photo's details, the finish (Khaki or Silver), and starting over
 
+**Vignette**, in the Shutter menu, darkens the picture's edges with **Amount** below 0, and pales them above it. **Size** is how far in it comes. It follows the crop.
+
+**Long exposure**, in the Shutter menu, streaks the photo as if the camera moved while the shutter was open. Drag on the pad for the direction and how far; lights leave bright trails, as they do on film. Grain stays crisp, as it's on the film.
+
+**Colour split** pulls the photo's red, green and blue apart, as if each was shot a moment after the last. Drag the red or blue light on the pad away from green. It happens before the style, so it's brightest in Original and the colour films; styles that swap the photo's colours for their own show it as shifted tones.
+
+**Subject** keeps something out of both. Press "Draw around your subject" and drag an ellipse over it, corner to corner. On the photo, drag the dot to move it, the solid line to resize it, or the dashed line to feather it; **Feather** does the same from the menu. **Invert** streaks and splits only what's inside it.
+
+**Light leak**, below them, fogs the film as if the camera's back had been opened. Drag the knob in from any side of the pad to let light in there. It has its own brightness and hue, and **Another shape** gives you a different leak. The side is the picture's, so cropping or turning the photo leaves the leak at the edge. The style thumbnails don't show it, or the vignette.
+
 **Colour grading**, in the Lens menu, tints the shadows, midtones and highlights apart. Each has a dot on the colour wheel: drag it towards a colour, further out for a stronger tint, or double-click to put it back. A tint doesn't change how bright anything looks, and pure black and white stay clean.
 
+Four ready-made grades move the dots for you: Naturalistic, Teal and orange, Pastel and Bleach bypass. Change them from there, or press one again to clear it. They're listed in `src/grade.ts`, to edit by hand.
+
 - **Brightness** lifts or darkens the tones in hand; lifted shadows look faded
+- **Vividness** is how strong all the photo's own colours are, under the tints
 - **Balance** decides how many tones count as highlights, and how many as shadows
 - **Blending** is how softly the three run together
 
@@ -124,6 +137,13 @@ pnpm dev
 - `src/meter.ts`: the button with a ring that drags off it, for Auto and for picking colours
 - `src/swatches.ts`: the colours picked off the photo, and their sliders
 - `src/recolour.ts`: changes one colour and leaves the rest
+- `src/streak.ts`: the long exposure, and its small copy for the thumbnails
+- `src/shaker.ts`: the long exposure pad
+- `src/subject.ts`: the subject's ellipse, its feather and how it's dragged
+- `src/split.ts`: the colour split, and its small copy for the thumbnails
+- `src/splitter.ts`: the colour split pad
+- `src/leak.ts`: the light leak
+- `src/leaker.ts`: the light leak pad
 - `src/grade.ts`: tints the shadows, midtones and highlights
 - `src/grader.ts`: the grading pad, and its sliders
 - `src/slider.ts`: one slider

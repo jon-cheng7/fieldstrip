@@ -17,6 +17,15 @@ import {
     type Frame,
     type Size,
 } from './frame.ts';
+import type { Look, Oval } from './look.ts';
+import {
+    dragged,
+    fadeOf,
+    gripAt,
+    lying,
+    ovalIn,
+    type Grip,
+} from './subject.ts';
 import { buildTools, type Tool, type ZoomWay } from './tools.ts';
 
 export interface Stage {
@@ -38,6 +47,10 @@ export interface Stage {
     setFraming(on: boolean): void;
     /** the next drag draws a line to level the photo by */
     setLevelling(on: boolean): void;
+    /** the next drag draws an ellipse around the subject */
+    setDrawing(on: boolean): void;
+    /** marks a look's subject on the photo, to be dragged about; null for no marks */
+    outline(look: Look | null): void;
     turn(quarters: number): void;
     flip(way: 'across' | 'down'): void;
     say(text: string): void;
@@ -50,6 +63,10 @@ export interface StageHears {
     frame(frame: Frame, done: boolean): void;
     /** a drawn line is level now, or was given up; the angle is how far it sloped */
     levelled(slope: number | null): void;
+    /** the subject was drawn or dragged; `done` is false during the drag */
+    subject(part: Partial<Look>, done: boolean): void;
+    /** an ellipse is drawn, or given up */
+    drawn(): void;
 }
 
 type Drag =
@@ -58,6 +75,15 @@ type Drag =
     | { kind: 'box'; x: number; y: number }
     | { kind: 'crop'; x: number; y: number; from: Frame; side: Point | null }
     | { kind: 'line'; x: number; y: number }
+    | { kind: 'draw'; x: number; y: number; was: Oval | null }
+    | {
+          kind: 'subject';
+          x: number;
+          y: number;
+          grip: Grip;
+          still: Oval;
+          feather: number;
+      }
     /** from outside the photo; it isn't a turn or a flip until it has gone a little way */
     | { kind: 'outside'; x: number; y: number }
     | { kind: 'turn'; last: number; angle: number }
@@ -81,7 +107,11 @@ const degrees = (radians: number): number => (radians * 180) / Math.PI;
 
 /** how close to the crop's edge counts as holding it, in css pixels */
 const GRIP = 18;
+/** the same for the subject's ellipse */
+const HOLD = 10;
 const CLICK = 5;
+/** a drawn line or ellipse shorter than this was a slip */
+const SLIP = 20;
 /** how far to scroll to double the size, in css pixels; a mouse wheel's click is about 100 */
 const DOUBLE = 400;
 /** a trackpad pinch counts for more, as it moves in tiny steps */
@@ -103,10 +133,15 @@ export function buildStage(hears: StageHears): Stage {
     line.hidden = true;
     const finder = el('div', 'fs-finder', crop, line);
     finder.hidden = true;
+    const feather = el('i');
+    const oval = el('div', 'fs-oval', feather, el('b'));
+    const marks = el('div', 'fs-marks', oval);
+    marks.hidden = true;
     const figure = el(
         'figure',
         'fs-figure',
         canvas,
+        marks,
         finder,
         el('span', 'fs-measure fs-measure-wide', wide),
         el('span', 'fs-measure fs-measure-high', high),
@@ -132,6 +167,9 @@ export function buildStage(hears: StageHears): Stage {
     let frame = WHOLE;
     let framing = false;
     let levelling = false;
+    let drawing = false;
+    /** the look whose subject is marked */
+    let marked: Look | null = null;
     /** null while the whole picture is fitted */
     let zoom: number | null = null;
     let fitted = 1;
@@ -403,6 +441,29 @@ export function buildStage(hears: StageHears): Stage {
                     ? 'nwse-resize'
                     : 'nesw-resize';
 
+    /** what of the subject is under a point on the page */
+    function gripOf(x: number, y: number): Grip | null {
+        if (!marked?.still || borrowed || zooming()) return null;
+        return gripAt(
+            lying(size, frame, marked.still),
+            marked.feather,
+            under(x, y),
+            HOLD * sharpness() * view.scale,
+        );
+    }
+
+    /** the cursor for a grip, by which way it pulls from the middle */
+    function gripCursor(grip: Grip | null, x: number, y: number): string {
+        if (!grip || !marked?.still) return '';
+        if (grip === 'middle') return 'move';
+        const at = under(x, y);
+        const on = lying(size, frame, marked.still);
+        const way = degrees(Math.atan2(at.y - on.y, at.x - on.x)) + 360;
+        return (
+            ['ew', 'nwse', 'ns', 'nesw'][Math.round(way / 45) % 4]! + '-resize'
+        );
+    }
+
     const zooming = (): boolean => !framing && (borrowed ?? tool) === 'zoom';
 
     function syncTool(): void {
@@ -415,16 +476,18 @@ export function buildStage(hears: StageHears): Stage {
 
     function begin(e: PointerEvent): Drag | null {
         const { clientX: x, clientY: y } = e;
-        if (zooming())
-            return way === 'box'
-                ? { kind: 'box', x, y }
-                : { kind: 'scrub', x, y, from: zoom ?? fitted };
         const inside = figure.getBoundingClientRect();
         const on =
             x >= inside.left &&
             x <= inside.right &&
             y >= inside.top &&
             y <= inside.bottom;
+        if (drawing && on && !borrowed)
+            return { kind: 'draw', x, y, was: marked?.still ?? null };
+        if (zooming())
+            return way === 'box'
+                ? { kind: 'box', x, y }
+                : { kind: 'scrub', x, y, from: zoom ?? fitted };
         // a crop's edge can be held from just outside the photo
         const side = framing ? sideAt(e) : null;
         const edge = side && (side.x || side.y);
@@ -433,6 +496,11 @@ export function buildStage(hears: StageHears): Stage {
         if (levelling) return { kind: 'line', x, y };
         if (framing)
             return side ? { kind: 'crop', x, y, from: frame, side } : null;
+        const grip = gripOf(x, y);
+        if (grip && marked?.still) {
+            const { still, feather } = marked;
+            return { kind: 'subject', x, y, grip, still, feather };
+        }
         return { kind: 'look', x, y, middle };
     }
 
@@ -451,6 +519,10 @@ export function buildStage(hears: StageHears): Stage {
         const { clientX: x, clientY: y } = e;
         if (!drag) {
             finder.style.cursor = levelling ? 'crosshair' : cursorOf(sideAt(e));
+            canvas.style.cursor =
+                drawing && !borrowed
+                    ? 'crosshair'
+                    : gripCursor(gripOf(x, y), x, y);
             return;
         }
         if ('x' in drag) {
@@ -505,6 +577,33 @@ export function buildStage(hears: StageHears): Stage {
                 line.style.rotate = `${degrees(Math.atan2(y - drag.y, x - drag.x))}deg`;
                 return;
             }
+            case 'draw':
+                hears.subject(
+                    {
+                        still: ovalIn(
+                            size,
+                            frame,
+                            under(drag.x, drag.y),
+                            under(x, y),
+                        ),
+                    },
+                    false,
+                );
+                return;
+            case 'subject':
+                hears.subject(
+                    dragged(
+                        size,
+                        frame,
+                        drag.still,
+                        drag.feather,
+                        drag.grip,
+                        under(drag.x, drag.y),
+                        under(x, y),
+                    ),
+                    false,
+                );
+                return;
             case 'turn': {
                 const now = angleAt(x, y);
                 // the short way round, so passing the back doesn't jump
@@ -563,12 +662,26 @@ export function buildStage(hears: StageHears): Stage {
                 line.hidden = true;
                 const dx = e.clientX - was.x;
                 const dy = e.clientY - was.y;
-                if (dropped && Math.hypot(dx, dy) < 20) return;
+                if (dropped && Math.hypot(dx, dy) < SLIP) return;
                 const slope = degrees(Math.atan2(dy, dx));
                 // upright lines, like a doorway, count too
                 hears.levelled(
                     dropped ? slope - Math.round(slope / 90) * 90 : null,
                 );
+                return;
+            }
+            case 'draw': {
+                if (!moved) return;
+                const far = Math.hypot(e.clientX - was.x, e.clientY - was.y);
+                const kept = dropped && far >= SLIP;
+                hears.subject(kept ? {} : { still: was.was }, true);
+                if (kept) hears.drawn();
+                return;
+            }
+            case 'subject': {
+                const { still, feather } = was;
+                if (moved)
+                    hears.subject(dropped ? {} : { still, feather }, true);
                 return;
             }
             case 'turn':
@@ -689,6 +802,24 @@ export function buildStage(hears: StageHears): Stage {
         setLevelling: (on) => {
             levelling = on;
             finder.classList.toggle('fs-levelling', on);
+        },
+        setDrawing: (on) => {
+            drawing = on;
+            canvas.style.cursor = '';
+        },
+        outline: (look) => {
+            marked = look;
+            marks.hidden = !look?.still;
+            if (!look?.still) return;
+            const on = lying(size, frame, look.still);
+            // picture pixels to a css pixel
+            const step = view.scale * sharpness();
+            oval.style.left = `${(on.x - view.x) / step}px`;
+            oval.style.top = `${(on.y - view.y) / step}px`;
+            oval.style.width = `${(on.across * 2) / step}px`;
+            oval.style.height = `${(on.down * 2) / step}px`;
+            oval.style.rotate = `${on.angle}deg`;
+            feather.style.inset = `${fadeOf(look.feather) * -50}%`;
         },
         turn: (quarters) => turn(quarters),
         flip: (way) => flip(way),

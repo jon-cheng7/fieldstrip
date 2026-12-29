@@ -15,6 +15,18 @@ export interface Swatch {
     range: number;
 }
 
+/** an ellipse on the photo */
+export interface Oval {
+    /** its middle, as shares of the photo's width and height */
+    x: number;
+    y: number;
+    /** from its middle to its sides, as shares of the photo's long side */
+    w: number;
+    h: number;
+    /** degrees clockwise */
+    turn: number;
+}
+
 export interface Look {
     style: string;
     /** slides the style's colours through the tones, -100 to 100 */
@@ -42,10 +54,37 @@ export interface Look {
     brightHue: number;
     brightTint: number;
     brightLight: number;
+    /** how strong every colour is, under the tints */
+    vivid: number;
     /** above 0, more of the tones count as highlights */
     balance: number;
     /** how softly the regions run together */
     blend: number;
+    /** the long exposure: how far the camera moved, and which way in degrees */
+    streak: number;
+    way: number;
+    /** the subject, which neither streaks nor splits */
+    still: Oval | null;
+    /** how softly the subject's edge fades */
+    feather: number;
+    /** only the subject streaks and splits, not what's around it */
+    invert: boolean;
+    /** the colour split: how far apart, and which way red goes in degrees */
+    split: number;
+    splitWay: number;
+    /** below 0 the picture's edges go darker, above 0 paler */
+    vignette: number;
+    /** how far in it comes */
+    vignetteSize: number;
+    vignetteSoft: number;
+    /** the light leak: how far in it comes, and from which side in degrees */
+    leak: number;
+    leakWay: number;
+    leakLight: number;
+    /** 0 is film's own red and orange; -100 and 100 meet halfway round the wheel */
+    leakHue: number;
+    /** which of its shapes it has */
+    leakShape: number;
     grain: GrainKind;
     amount: number;
     size: number;
@@ -96,8 +135,24 @@ export const START: Look = {
     brightHue: 0,
     brightTint: 0,
     brightLight: 0,
+    vivid: 0,
     balance: 0,
     blend: 50,
+    streak: 0,
+    way: 0,
+    still: null,
+    feather: 40,
+    invert: false,
+    split: 0,
+    splitWay: 0,
+    vignette: 0,
+    vignetteSize: 50,
+    vignetteSoft: 60,
+    leak: 0,
+    leakWay: 0,
+    leakLight: 50,
+    leakHue: 0,
+    leakShape: 0,
     grain: 'film',
     amount: 0,
     size: 50,
