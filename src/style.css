@@ -137,10 +137,9 @@ body {
     align-items: center;
     gap: 10px;
     margin-right: 14px;
-    font: 400 22px/1 var(--fs-pixel);
 }
 
-.fs-logo svg {
+.fs-logo .fs-second {
     color: var(--fs-mark);
 }
 
@@ -321,9 +320,42 @@ body {
     position: relative;
 }
 
-/* until the last visit's photo is back */
-.fs-waking .fs-figure {
+/* until there's a photo */
+.fs-idle .fs-figure,
+.fs-idle .fs-rail {
     visibility: hidden;
+}
+
+/* the whole stage is the button; the camera over it lets clicks through */
+.fs-ask {
+    grid-area: stage;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 0 20px var(--fs-low);
+    border: 0;
+    background: none;
+    color: var(--fs-white);
+    font: 500 12px/1.3 var(--fs-text);
+    cursor: pointer;
+}
+
+.fs-ask b {
+    margin-top: 6px;
+    font: 400 22px/1.2 var(--fs-pixel);
+}
+
+.fs-ask:hover svg,
+.fs-dropping .fs-ask svg {
+    color: var(--fs-accent);
+}
+
+.fs-ask:focus-visible {
+    outline-color: var(--fs-accent);
+    outline-offset: -10px;
 }
 
 .fs-photo {
@@ -1323,6 +1355,10 @@ body {
     margin: 12px 0 4px;
 }
 
+.fs-body > .fs-title-row:first-child {
+    margin-top: 0;
+}
+
 .fs-title-row .fs-sub {
     margin: 0 4px 0 0;
 }
@@ -1850,7 +1886,7 @@ body {
         display: none;
     }
 
-    .fs-logo span,
+    .fs-logo svg + svg,
     .fs-title,
     .fs-btn:not(.fs-key) span {
         display: none;

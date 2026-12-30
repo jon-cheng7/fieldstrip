@@ -19,7 +19,7 @@ export class Mismatch extends Error {}
 
 /** one photo as it was opened */
 export interface Photograph {
-    /** null for the test card */
+    /** null before any photo is opened */
     file: File | null;
     image: ImageBitmap | HTMLCanvasElement;
     /** a RAW's full range, for when it isn't merged with others */

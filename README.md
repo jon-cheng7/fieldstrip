@@ -6,6 +6,8 @@ The photo you're on, its edits and its history are kept in the browser, so a ref
 
 ## Photos it opens
 
+With nothing to bring back, it asks for a photo: drop one anywhere, or click to choose a file.
+
 - **Everyday photos:** JPEG, PNG, WebP, AVIF, GIF and BMP, as far as the browser can
 - **HEIC**, as iPhones shoot, and **TIFF**
 - **RAW**, from most cameras: Sony ARW, Canon CR2 and CR3, Nikon NEF, Fujifilm RAF, Panasonic RW2, Olympus ORF, Pentax PEF, DNG and more
@@ -61,7 +63,7 @@ While the camera's body is in hand, the photo stays fitted for cropping.
 
 - **Turn:** drag from anywhere outside the photo, round it. Let go and it snaps to the nearest quarter turn
 - **Flip:** drag from one side of the photo across to the other, or from top to bottom. Past half way it goes over; short of that it falls back
-- **Crop:** pick up the camera's body, then drag the edges and corners, or slide the crop about. Press a shape twice to stand it on its side. **Free** goes back to the crop you had before you picked a shape
+- **Crop:** pick up the camera's body, then drag the edges and corners, or slide the crop about. Press a shape twice to stand it on its side. **Free** goes back to the crop you had before you picked a shape. The **lock** beside its name keeps whatever proportions the crop has as you drag it. A shape is always locked; unlock it to carry on from there by hand
 - **Instagram:** Crop and Border both have its shapes: 1:1, 4:5, 3:4 and 1.91:1 for posts, and 9:16 for stories and reels
 - **Two pages:** tick it under Crop to run one photo across two slides of a carousel. The shape is each page's, a dashed line marks the join, and Export saves two files, numbered in order. A border goes round the pair, with none at the join
 - **Level:** slide the bubble, or press the sun beside its name and draw along anything that should be flat or upright
@@ -195,6 +197,7 @@ pnpm dev
 
 ## Files
 
+- `public/`: the logo as an icon for tabs, bookmarks and home screens, and what the browser needs to add the site as an app
 - `src/main.ts`: puts the page together; the top bar, compare, opening photos
 - `src/trichrome.ts`: merges three shots into one photo
 - `src/slots.ts`: the trichrome's three slots
@@ -260,5 +263,5 @@ pnpm dev
 - `src/heic.worker.ts`: opens HEICs, for browsers that can't
 - `src/faces.ts`, `src/face.worker.ts`: find the faces in a photo
 - `src/cast.ts`: judges the colour of the light, for Auto
-- `src/photo.ts`: opens a photo and makes its smaller copies; also draws the test card
+- `src/photo.ts`: opens a photo and makes its smaller copies
 - `src/icons.ts`: pixel icons, one character per pixel

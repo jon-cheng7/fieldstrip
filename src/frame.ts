@@ -49,6 +49,8 @@ export interface Frame {
     tilt: number;
     /** of each page */
     shape: Shape;
+    /** a free crop that keeps the proportions it has */
+    locked: boolean;
     /** side by side, saved apart: a carousel you swipe across */
     pages: 1 | 2;
     crop: Crop;
@@ -85,6 +87,7 @@ export const WHOLE: Frame = {
     mirror: false,
     tilt: 0,
     shape: 'free',
+    locked: false,
     pages: 1,
     crop: { x: 0, y: 0, w: 1, h: 1 },
     loose: { x: 0, y: 0, w: 1, h: 1 },
@@ -288,12 +291,24 @@ export function flipped(frame: Frame, way: 'across' | 'down'): Frame {
 /** the largest crop of a shape; asking for the same shape again stands it on its side, and free goes back to the crop before any */
 export function shaped(size: Size, frame: Frame, shape: Shape): Frame {
     const loose = frame.shape === 'free' ? frame.crop : frame.loose;
-    if (shape === 'free') return { ...frame, shape, crop: loose };
+    if (shape === 'free')
+        return { ...frame, shape, locked: false, crop: loose };
     const [a, b] = shape.split(':').map(Number) as [number, number];
     const ratio =
         frame.shape === shape ? 1 / leaning(size, frame, shape) : a / b;
-    return largest(size, { ...frame, shape, loose }, ratio);
+    return largest(size, { ...frame, shape, locked: false, loose }, ratio);
 }
+
+/** true when the crop's proportions can't change */
+export const isLocked = ({ shape, locked }: Frame): boolean =>
+    shape !== 'free' || locked;
+
+/** locks the crop's proportions, or lets go of them, shape and all; the crop stays where it is */
+export const locked = (frame: Frame): Frame => ({
+    ...frame,
+    shape: 'free',
+    locked: !isLocked(frame),
+});
 
 /** true when the tilted photo covers the whole box */
 function covered(size: Size, frame: Frame, box: Box): boolean {
@@ -379,7 +394,7 @@ export function pulled(
     const least = Math.min(size.width, size.height) * LEAST;
     let wide = Math.max(least, width + side.x * dx);
     let high = Math.max(least, height + side.y * dy);
-    if (frame.shape !== 'free') {
+    if (isLocked(frame)) {
         const grow = Math.max(
             least / Math.min(width, height),
             side.x && side.y
@@ -405,7 +420,7 @@ export function pulled(
               : [(low + top - length) / 2, (low + top + length) / 2];
     const [left, right] = grown(from.left, from.right, wide, side.x);
     const [top, bottom] = grown(from.top, from.bottom, high, side.y);
-    if (frame.shape !== 'free')
+    if (isLocked(frame))
         return withBox(
             size,
             frame,

@@ -15,6 +15,7 @@ import {
 } from './border.ts';
 import {
     MOST_TILT,
+    isLocked,
     RATIOS,
     type Frame,
     type Ratio,
@@ -43,6 +44,8 @@ export interface Handling {
     turn(quarters: number): void;
     flip(way: 'across' | 'down'): void;
     shape(shape: Shape): void;
+    /** locks the crop's proportions, or lets go of them */
+    lock(): void;
     pages(pages: 1 | 2): void;
     /** `done` is false while the level is still being dragged */
     tilt(degrees: number, done: boolean): void;
@@ -561,6 +564,9 @@ export function buildPanel(
         handling.shape,
     );
     shape.node.classList.add('fs-shapes');
+    const lockKey = button('', handling.lock, 'fs-btn fs-key');
+    lockKey.title = 'Lock proportions';
+    lockKey.setAttribute('aria-label', lockKey.title);
     shape.node.title = 'Press a shape again to stand it on its side';
     const paired = el('input', 'fs-tick');
     paired.type = 'checkbox';
@@ -789,7 +795,7 @@ export function buildPanel(
             'Body',
             [],
             change,
-            el('h3', 'fs-sub', 'Crop'),
+            el('div', 'fs-title-row', el('h3', 'fs-sub', 'Crop'), lockKey),
             shape.node,
             pairedRow,
             el('div', 'fs-title-row', el('h3', 'fs-sub', 'Level'), levelKey),
@@ -845,6 +851,9 @@ export function buildPanel(
         },
         frame: (frame) => {
             shape.press(frame.shape);
+            const held = isLocked(frame);
+            lockKey.setAttribute('aria-pressed', String(held));
+            lockKey.replaceChildren(icon(held ? 'lock' : 'unlock'));
             paired.checked = frame.pages === 2;
             const { border } = frame;
             bordered.checked = border.on;

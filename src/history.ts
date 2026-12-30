@@ -3,7 +3,7 @@
 import { AUTO } from './auto.ts';
 import { isTipped } from './bend.ts';
 import type { Border } from './border.ts';
-import type { Frame } from './frame.ts';
+import { isLocked, type Frame } from './frame.ts';
 import { GRADE, readyIn, REGIONS } from './grade.ts';
 import { START, type Look, type Swatch } from './look.ts';
 import { styleOf } from './styles.ts';
@@ -178,6 +178,13 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
         if (!same(was.border, now.border))
             return ['Border', describeBorder(was.border, now.border)];
         if (was.tilt !== now.tilt) return ['Tilt', `${now.tilt}°`];
+        const held = isLocked(now);
+        if (
+            now.shape === 'free' &&
+            held !== isLocked(was) &&
+            same(was.crop, now.crop)
+        )
+            return ['Crop lock', held ? 'on' : 'off'];
         return ['Crop', now.shape === 'free' ? '' : now.shape];
     }
     const [key, ...rest] = looks;

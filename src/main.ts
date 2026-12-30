@@ -22,6 +22,7 @@ import {
 } from './finish.ts';
 import {
     framed,
+    locked,
     MOST_TILT,
     paged,
     shaped,
@@ -47,7 +48,7 @@ import {
     openPhoto,
     openPool,
     photoOf,
-    testPhoto,
+    noPhoto,
     type Photo,
 } from './photo.ts';
 import { buildSlots } from './slots.ts';
@@ -73,7 +74,7 @@ import {
     type Work,
 } from './work.ts';
 
-let photo = testPhoto();
+let photo = noPhoto();
 let look: Look = { ...START };
 let frame: Frame = WHOLE;
 let history = startHistory({ look, frame });
@@ -119,7 +120,7 @@ let mixing: Mix | null = null;
 let shutterOpen = false;
 /** a photo is on show, so there's work to keep */
 let awake = false;
-/** what the photo on show is kept as; null for the test card, which isn't */
+/** what the photo on show is kept as; null until there is one */
 let workId: string | null = null;
 /** settles once the work has been kept, or couldn't be */
 let keeping: Promise<void> = Promise.resolve();
@@ -132,6 +133,7 @@ let charted: { look?: Look; photo?: Photo } = {};
 const stage = buildStage({
     compare: (way) => compare(way),
     move: () => {
+        if (!awake) return;
         closeKey.setAttribute('aria-pressed', String(stage.isClose()));
         const percent = `${Math.round(stage.zoom() * 100)}%`;
         zoomText.textContent = percent;
@@ -193,7 +195,7 @@ const camera = buildCamera(
     (part) => {
         panel.hold(part);
         stage.setFraming(part === 'body');
-        closeKey.disabled = part === 'body';
+        closeKey.disabled = part === 'body' || !awake;
         shutterOpen = part === 'shutter';
         redraw();
     },
@@ -247,6 +249,7 @@ const panel = buildPanel(
         turn: (quarters) => stage.turn(quarters),
         flip: (way) => stage.flip(way),
         shape: (shape) => reframe(shaped(photo, frame, shape), true),
+        lock: () => reframe(locked(frame), true),
         pages: (pages) => reframe(paged(photo, frame, pages), true),
         tilt: (degrees, done) => tilt(degrees, done),
         level: (on) => stage.setLevelling(on),
@@ -691,8 +694,6 @@ function sync(): void {
 /** keeps the work for the next visit */
 async function keep(id: string): Promise<void> {
     const files = photo.pool.files.flatMap(({ file }) => file ?? []);
-    // a photo of ours that others were added to, like the test card
-    if (files.length < photo.pool.files.length) return;
     try {
         await keepWork(
             { id, files, steps: history.steps, at: history.at },
@@ -722,16 +723,28 @@ async function keep(id: string): Promise<void> {
 async function wake(): Promise<void> {
     try {
         const work = await lastWork();
-        if (!work) {
-            if (!awake) show(photo, null);
-            return;
-        }
+        if (!work) return greet();
         const next = await photoIn(work);
         if (awake) return letGo(next.pool);
         show(next, work.id, work);
     } catch {
-        if (!awake) show(photo, null);
+        greet();
     }
+}
+
+/** asks for a photo, when there's none to bring back */
+function greet(): void {
+    if (awake) return;
+    camera.sync(look);
+    syncHistory();
+    ask.hidden = false;
+}
+
+/** nothing works on a photo until there is one */
+function setIdle(idle: boolean): void {
+    app.classList.toggle('fs-idle', idle);
+    for (const node of [camera.node, panel.node]) node.inert = idle;
+    for (const key of [closeKey, historyKey, exportKey]) key.disabled = idle;
 }
 
 /** opens a work's photo, as its history has it */
@@ -900,18 +913,19 @@ async function print(
 }
 
 /** `work` is what was done to it on an earlier visit */
-function show(next: Photo, id: string | null, work: Work | null = null): void {
+function show(next: Photo, id: string, work: Work | null = null): void {
     land();
     comparing = null;
     slots.release();
     mixing = null;
-    awake = true;
-    app.classList.remove('fs-waking');
-    if (photo !== next) {
-        if (photo.pool !== saving?.pool) letGo(photo.pool);
-        frame = { ...WHOLE, mix: next.mix };
-        look = { ...START };
+    if (!awake) {
+        awake = true;
+        ask.hidden = true;
+        setIdle(false);
     }
+    if (photo.pool !== saving?.pool) letGo(photo.pool);
+    frame = { ...WHOLE, mix: next.mix };
+    look = { ...START };
     photo = next;
     workId = id;
     history = startHistory({ look, frame }, work);
@@ -1045,6 +1059,15 @@ shotPicker.addEventListener('change', () => {
 
 const openKey = key('open', 'Open', () => picker.click());
 openKey.title = 'One photo, or three shots to merge';
+const touch = matchMedia('(hover: none)').matches;
+/** fills the stage until there's a photo */
+const ask = button('', () => picker.click(), 'fs-ask');
+ask.hidden = true;
+ask.append(
+    icon('open', 4),
+    el('b', '', touch ? 'Open a photo' : 'Drop a photo here'),
+    ...(touch ? [] : [el('span', '', 'or click to open one')]),
+);
 const recentKey = key('recent', 'Recent', () => recentDrop.toggle());
 recentKey.disabled = true;
 const recentList = buildRecent(
@@ -1133,12 +1156,8 @@ const save = buildSave(
     () => exportDrop.close(),
     (text) => stage.say(text),
 );
-const exportDrop = buildDrop(
-    key('save', 'Export', () => exportDrop.toggle(), 'fs-main'),
-    'Export',
-    save.nodes,
-    save.sync,
-);
+const exportKey = key('save', 'Export', () => exportDrop.toggle(), 'fs-main');
+const exportDrop = buildDrop(exportKey, 'Export', save.nodes, save.sync);
 
 /** the Grab tool's drag */
 function pull(spot: Spot, up: number | null, done: boolean): void {
@@ -1224,12 +1243,15 @@ window.addEventListener('drop', (e) => {
     void open([...(e.dataTransfer?.files ?? [])]);
 });
 
+const logo = el('h1', 'fs-logo', icon('logo', 2), icon('wordmark', 2));
+logo.setAttribute('aria-label', 'Fieldstrip');
+
 wear(lastFinish());
 app.append(
     el(
         'header',
         'fs-bar',
-        el('h1', 'fs-logo', icon('logo', 2), el('span', '', 'Fieldstrip')),
+        logo,
         openKey,
         recentDrop.node,
         el('div', 'fs-file', title, size),
@@ -1240,11 +1262,12 @@ app.append(
         exportDrop.node,
     ),
     stage.node,
+    ask,
     camera.node,
     panel.node,
 );
 panel.hold(null);
-app.classList.add('fs-waking');
+setIdle(true);
 void wake().then(listRecents);
 if (!engine)
     stage.say('This browser is missing WebGL 2, which draws the photo.');
