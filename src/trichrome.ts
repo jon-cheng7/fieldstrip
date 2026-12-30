@@ -1,6 +1,7 @@
 // The trichrome: three shots of one scene, red from the first, green from the second and blue from the third.
 // Whatever stayed still has its own colours, and whatever moved comes apart into bright ones
 
+import type { Deep } from './raw.ts';
 import { align, greyOf, STILL, type Grey, type Shift } from './align.ts';
 import { smaller } from './clarity.ts';
 import { el } from './dom.ts';
@@ -21,6 +22,8 @@ export interface Photograph {
     /** null for the test card */
     file: File | null;
     image: ImageBitmap | HTMLCanvasElement;
+    /** a RAW's full range, for when it isn't merged with others */
+    deep?: Deep | null;
 }
 
 /** one that's ready to be merged with others */

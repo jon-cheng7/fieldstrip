@@ -26,7 +26,9 @@ import {
     type Mix,
     type Frame,
 } from './frame.ts';
+import { facesIn } from './faces.ts';
 import { between, GRADE, ungraded } from './grade.ts';
+import { isSlow, KINDS } from './files.ts';
 import { neutral } from './light.ts';
 import { startHistory } from './history.ts';
 import { icon, type IconName } from './icons.ts';
@@ -254,13 +256,19 @@ const panel = buildPanel(
         {
             press: () => {
                 land();
-                glide({ ...look, ...meter(straight(), frame, look)() });
+                void suit();
             },
             lift: () => {
                 land();
-                const ask = meter(straight(), frame, look);
-                aiming = { ask, from: look, to: look, next: 0 };
+                const [as, was, now] = [straight(), frame, look];
+                const ask = meter(as, was, now);
+                const ours = { ask, from: now, to: now, next: 0 };
+                aiming = ours;
                 follow();
+                void facesIn(as, was).then((faces) => {
+                    if (faces.length && aiming === ours)
+                        ours.ask = meter(as, was, now, faces);
+                });
             },
             move: (x, y) => {
                 if (!aiming) return null;
@@ -385,6 +393,22 @@ const panel = buildPanel(
     },
     slots,
 );
+
+/** Auto for the whole picture, and the faces in it */
+async function suit(): Promise<void> {
+    const [as, was, now] = [straight(), frame, look];
+    // the first look takes a moment
+    const slow = setTimeout(() => stage.say('Looking for faces…'), 400);
+    const faces = await facesIn(as, was);
+    clearTimeout(slow);
+    // whatever was done meanwhile matters more
+    const busy = aiming || gliding || balancing;
+    if (busy || look !== now || frame !== was || straight() !== as) return;
+    const to = { ...now, ...meter(as, was, now, faces)() };
+    const still = AUTO.every((dial) => to[dial] === now[dial]);
+    stage.say(still ? 'Auto has nothing to change.' : '');
+    if (!still) glide(to);
+}
 
 /** picks the skin's colour, already a little lighter */
 function pickSkin(): void {
@@ -640,7 +664,11 @@ async function wake(): Promise<void> {
 
 /** opens a work's photo, as its history has it */
 async function photoIn({ files, steps, at }: Work): Promise<Photo> {
-    return photoOf(await openPool(files), steps[at]!.edit.frame.mix);
+    const slow = files.some(isSlow);
+    if (slow) await tell('Developing…');
+    const next = photoOf(await openPool(files), steps[at]!.edit.frame.mix);
+    if (slow) stage.say('');
+    return next;
 }
 
 /** goes back to a photo in the Recent list, just as it was left */
@@ -832,6 +860,12 @@ function describe(): void {
 /** goes up with every photo asked for, so a slow one can't replace a later one */
 let asked = 0;
 
+/** says something, and waits long enough for it to show */
+async function tell(words: string): Promise<void> {
+    stage.say(words);
+    await new Promise((next) => setTimeout(next, 50));
+}
+
 /** one photo, or three shots to merge */
 async function open(files: File[]): Promise<void> {
     const [file] = files;
@@ -842,11 +876,8 @@ async function open(files: File[]): Promise<void> {
     }
     const ours = ++asked;
     try {
-        if (files.length === 3) {
-            stage.say('Merging three shots…');
-            // long enough for the words to show
-            await new Promise((next) => setTimeout(next, 50));
-        }
+        if (files.length === 3) await tell('Merging three shots…');
+        else if (isSlow(file)) await tell('Developing…');
         await keeping;
         const id = await idOf(files);
         const work = await workOf(id).catch(() => null);
@@ -867,15 +898,15 @@ async function open(files: File[]): Promise<void> {
             stage.say("You've edited this one before. Undo brings it back.");
         else if (like)
             stage.say("You've edited one like this. Undo tries its edits.");
-        else if (files.length === 3) stage.say('');
+        else if (files.length === 3 || isSlow(file)) stage.say('');
     } catch (error) {
         if (ours !== asked) return;
         stage.say(
             error instanceof Mismatch
                 ? 'The three shots need to be the same shape.'
                 : files.length === 3
-                  ? "Those three won't merge here. Try JPEG, PNG or WebP."
-                  : "That file won't open here. Try a JPEG, PNG or WebP.",
+                  ? "Those three won't merge here. Try saving them as JPEGs."
+                  : "That file won't open here. Try saving it as a JPEG.",
         );
     }
 }
@@ -894,7 +925,7 @@ function key(
 
 const picker = el('input');
 picker.type = 'file';
-picker.accept = 'image/*';
+picker.accept = KINDS;
 picker.multiple = true;
 picker.addEventListener('change', () => {
     // a copy, as clearing the picker empties its list
@@ -909,8 +940,7 @@ let filling = 0;
 async function fill(slot: number, file: File): Promise<void> {
     const { pool } = photo;
     const ours = ++asked;
-    stage.say('Lining it up…');
-    await new Promise((next) => setTimeout(next, 50));
+    await tell('Lining it up…');
     try {
         const shot = await addTo(pool, file);
         if (ours !== asked || photo.pool !== pool) return;
@@ -924,14 +954,14 @@ async function fill(slot: number, file: File): Promise<void> {
         stage.say(
             error instanceof Mismatch
                 ? 'It needs to be the same shape as the others.'
-                : "That file won't open here. Try a JPEG, PNG or WebP.",
+                : "That file won't open here. Try saving it as a JPEG.",
         );
     }
 }
 
 const shotPicker = el('input');
 shotPicker.type = 'file';
-shotPicker.accept = 'image/*';
+shotPicker.accept = KINDS;
 shotPicker.multiple = true;
 shotPicker.addEventListener('change', () => {
     const files = [...(shotPicker.files ?? [])];

@@ -1,8 +1,11 @@
 // The photo being edited: the original, and smaller copies for whatever doesn't need all of it
 
 import { el, pen } from './dom.ts';
+import { canvasOf, openFile } from './files.ts';
 import type { Mix } from './frame.ts';
+import { shown } from './light.ts';
 import { levelsOf, type Levels } from './preview.ts';
+import { flattened, type Deep } from './raw.ts';
 import {
     inOrder,
     mixOnto,
@@ -36,6 +39,8 @@ export interface Photo {
     width: number;
     height: number;
     full: ImageBitmap | HTMLCanvasElement;
+    /** a RAW's full range. The smaller copies hold all of it too, dimmed to fit */
+    deep: Deep | null;
     /** for when the whole photo is on show */
     stage: HTMLCanvasElement;
     /** for measuring tones */
@@ -44,7 +49,7 @@ export interface Photo {
     levels: Levels;
 }
 
-function shrink(
+export function shrink(
     from: ImageBitmap | HTMLCanvasElement,
     longest: number,
 ): HTMLCanvasElement {
@@ -58,7 +63,7 @@ function shrink(
     return canvas;
 }
 
-const pixelsOf = (canvas: HTMLCanvasElement): ImageData =>
+export const pixelsOf = (canvas: HTMLCanvasElement): ImageData =>
     pen(canvas).getImageData(0, 0, canvas.width, canvas.height);
 
 /** the pool's photo as a mix has it */
@@ -80,7 +85,12 @@ export function photoOf(pool: Pool, mix: Mix | null): Photo {
         mixOnto(from, pool.shots, mix, trim, false);
         name = `${name.replace(/\.[^.]*$/, '')} trichrome.jpg`;
     }
-    const stage = shrink(from, STAGE);
+    const deep = (!mix && first.deep) || null;
+    const range = deep?.range ?? 1;
+    const stage = shrink(
+        deep ? canvasOf(flattened(deep, (tone) => tone)) : from,
+        STAGE,
+    );
     const sample = pixelsOf(shrink(stage, SAMPLE));
     return {
         name,
@@ -91,10 +101,11 @@ export function photoOf(pool: Pool, mix: Mix | null): Photo {
         width: from.width,
         height: from.height,
         full: from,
+        deep,
         stage,
         sample,
         thumb: pixelsOf(shrink(stage, THUMB)),
-        levels: levelsOf(sample),
+        levels: { ...levelsOf(deep ? shown(sample, range) : sample), range },
     };
 }
 
@@ -117,7 +128,7 @@ export async function openPool(files: (File | null)[]): Promise<Pool> {
         for (const file of files)
             pool.files.push({
                 file,
-                image: file ? await createImageBitmap(file) : testCard(),
+                ...(file ? await openFile(file) : { image: testCard() }),
             });
         if (files.length > 1) ready(pool);
         return pool;
@@ -129,14 +140,14 @@ export async function openPool(files: (File | null)[]): Promise<Pool> {
 
 /** adds one more to a pool, and says which it is; it throws as openPool() does, leaving the pool as it was */
 export async function addTo(pool: Pool, file: File): Promise<number> {
-    const image = await createImageBitmap(file);
-    pool.files.push({ file, image });
+    const { image, deep } = await openFile(file);
+    pool.files.push({ file, image, deep });
     try {
         ready(pool);
         return pool.files.length - 1;
     } catch (error) {
         pool.files.pop();
-        image.close();
+        if (image instanceof ImageBitmap) image.close();
         throw error;
     }
 }

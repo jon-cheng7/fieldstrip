@@ -8,7 +8,7 @@ import { clearing } from './haze.ts';
 import { lighting } from './light.ts';
 import type { Look } from './look.ts';
 import { recolouring } from './recolour.ts';
-import { styleOf, type Style } from './styles.ts';
+import { ownLight, styleOf, type Style } from './styles.ts';
 
 export const TONES = 64;
 
@@ -16,6 +16,8 @@ export const TONES = 64;
 export interface Levels {
     low: number;
     high: number;
+    /** how bright a full 1 in the photo is: past 1, which is white, for a RAW */
+    range: number;
 }
 
 export interface Painted {
@@ -77,7 +79,7 @@ export function levelsOf(image: ImageData): Levels {
     for (let sum = counts[0]!; sum < spare && low < 254;) sum += counts[++low]!;
     for (let sum = counts[255]!; sum < spare && high > low + 1;)
         sum += counts[--high]!;
-    return { low: low / 255, high: high / 255 };
+    return { low: low / 255, high: high / 255, range: 1 };
 }
 
 /** the colour a tone ends up as, for the histogram */
@@ -110,11 +112,12 @@ export function paint(
     const shift = look.shift / 200;
     const strength = look.strength / 100;
     const gain = 2 ** (look.exposure / 50 / 2.2);
-    const depth = depthOf(look.clarity) * gain;
+    const depth = depthOf(look.clarity) * gain * levels.range;
     const relief = look.clarity ? shapesOf(photo, source) : null;
     const clear = look.dehaze ? clearing(photo, look.dehaze, source) : null;
-    const light = lighting(look);
+    const light = lighting(look, levels.range);
     const span = levels.high - levels.low;
+    const own = ownLight(style);
     const recolour = recolouring(look.swatches);
     const grade = grading(look);
 
@@ -126,7 +129,8 @@ export function paint(
         const [r, g, b] = rgb as [number, number, number];
 
         const tone = clamp((luma(r, g, b) - levels.low) / span);
-        tones[Math.min(TONES - 1, Math.floor(tone * TONES))]!++;
+        const seen = own ? luma(r, g, b) : tone;
+        tones[Math.min(TONES - 1, Math.floor(seen * TONES))]!++;
 
         if (table) {
             expose(

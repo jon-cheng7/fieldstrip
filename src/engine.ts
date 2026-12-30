@@ -29,6 +29,7 @@ import { flareOf } from './flare.ts';
 import { glassOf } from './glass.ts';
 import { leakOf } from './leak.ts';
 import { rampOf, type Levels } from './preview.ts';
+import { halved, type Deep } from './raw.ts';
 import { MOST, pack } from './recolour.ts';
 import { splitOf, splitReach, SPLITS } from './split.ts';
 import { streakOf } from './streak.ts';
@@ -54,6 +55,8 @@ export interface Subject {
     width: number;
     height: number;
     full: ImageBitmap | HTMLCanvasElement;
+    /** drawn in place of `full`, as it holds more light */
+    deep?: Deep | null;
     /** a smaller copy, for when the whole photo is on show */
     stage: HTMLCanvasElement;
     /** drawn in place of both while it's there, and changes all the time */
@@ -134,13 +137,14 @@ export function settingsOf(
         (film ? ENLARGED[look.format] : 1);
     const crystal = Math.max(0.5, (share * long) / 1000);
     return {
-        uGain: 2 ** ((look?.exposure ?? 0) / 50 / 2.2),
+        uGain: levels.range * 2 ** ((look?.exposure ?? 0) / 50 / 2.2),
         uContrast: 1 + (look?.contrast ?? 0) / 100,
         uLift: (look?.shadows ?? 0) / 200,
         uPull: (look?.highlights ?? 0) / 200,
         uDehaze: (look?.dehaze ?? 0) / 100,
         uDepth:
             depthOf(look?.clarity ?? 0) *
+            levels.range *
             2 ** ((look?.exposure ?? 0) / 50 / 2.2),
         uBend: 2 ** (-(look?.midtones ?? 0) / 50) - 1,
         uSharpen: (look?.sharpen ?? 0) / 100,
@@ -357,11 +361,30 @@ export function buildEngine(
         which: keyof typeof photos,
         image: Subject['full'],
         changing: boolean,
+        deep: Deep | null = null,
     ): void {
         const held = photos[which];
         flat(0, held.texture);
         if (held.image === image && !changing) return;
         const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+        if (deep) {
+            let fits = deep;
+            while (Math.max(fits.width, fits.height) > most)
+                fits = halved(fits);
+            gl.texImage2D(
+                gl.TEXTURE_2D,
+                0,
+                gl.RGB10_A2,
+                fits.width,
+                fits.height,
+                0,
+                gl.RGBA,
+                gl.UNSIGNED_INT_2_10_10_10_REV,
+                fits.data,
+            );
+            readyHeld(held, image, fits.width);
+            return;
+        }
         const over = Math.max(image.width, image.height) / most;
         let fits: Subject['full'] = image;
         if (over > 1) {
@@ -384,13 +407,17 @@ export function buildEngine(
             gl.UNSIGNED_BYTE,
             fits,
         );
+        readyHeld(held, image, fits.width);
+    }
+
+    function readyHeld(held: Held, image: Subject['full'], width: number) {
         gl.generateMipmap(gl.TEXTURE_2D);
         gl.texParameteri(
             gl.TEXTURE_2D,
             gl.TEXTURE_MIN_FILTER,
             gl.LINEAR_MIPMAP_LINEAR,
         );
-        held.width = fits.width;
+        held.width = width;
         held.image = image;
     }
 
@@ -705,11 +732,18 @@ export function buildEngine(
         const bend = bendOf(frame.tip, subject);
         const which =
             !subject.live &&
-            view.scale <
-                (subject.width / subject.stage.width) * (bend?.most ?? 1)
+            // a RAW's smaller copy is too coarse to be brightened much
+            (subject.deep ||
+                view.scale <
+                    (subject.width / subject.stage.width) * (bend?.most ?? 1))
                 ? 'full'
                 : 'stage';
-        holdPhoto(which, subject.live ?? subject[which], !!subject.live);
+        holdPhoto(
+            which,
+            subject.live ?? subject[which],
+            !!subject.live,
+            subject.live ? null : (subject.deep ?? null),
+        );
         holdRamp(look);
         const film = look && styleOf(look.style).film;
         if (film) holdFilm(film);

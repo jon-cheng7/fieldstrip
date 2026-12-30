@@ -1,5 +1,6 @@
 // Finds the skin in a photo, by its colour alone, for the Skin key in the Lens menu
 
+import { shown } from './light.ts';
 import type { Photo } from './photo.ts';
 import { framed, type Frame } from './frame.ts';
 import type { Swatch } from './look.ts';
@@ -40,7 +41,9 @@ export function skinIn(
     frame: Frame,
     seen: ImageData,
 ): Swatch | null {
-    const { data, width, height } = photo.sample;
+    const { range } = photo.levels;
+    const { data, width, height } =
+        range > 1 ? shown(photo.sample, range) : photo.sample;
     const { from, turn, ...picture } = framed(photo, frame);
     const step = photo.width / width;
     /** how much each is like skin in all, and how many there are */

@@ -1,7 +1,7 @@
 // Light and colour, before any style: exposure, white balance, contrast, saturation and midtones.
 // Colours that run out of room pale towards white instead of changing hue. Matches lit() in develop.glsl
 
-import { balanceOf, type Look } from './look.ts';
+import { balanceOf, START, type Look } from './look.ts';
 
 const clamp = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const luma = (r: number, g: number, b: number): number =>
@@ -54,9 +54,12 @@ function skinned(r: number, g: number, b: number, strong: number): number {
     );
 }
 
-/** lights an rgb colour, 0-1, in place; `relief` is what clarity adds there */
-export function lighting(look: Look): (rgb: number[], relief: number) => void {
-    const gain = 2 ** (look.exposure / 50 / 2.2);
+/** lights an rgb colour, 0-1, in place; `range` is how bright its 1 is, and `relief` is what clarity adds there */
+export function lighting(
+    look: Look,
+    range: number,
+): (rgb: number[], relief: number) => void {
+    const gain = range * 2 ** (look.exposure / 50 / 2.2);
     const white = balanceOf(look);
     const top = gain * Math.max(...white);
     const contrast = 1 + look.contrast / 100;
@@ -150,6 +153,21 @@ export function lighting(look: Look): (rgb: number[], relief: number) => void {
             (b - grey) * tint,
         );
     };
+}
+
+/** a photo as it looks before any change, from one that goes past white */
+export function shown(image: ImageData, range: number): ImageData {
+    const light = lighting(START, range);
+    const { data, width, height } = image;
+    const now = new ImageData(width, height);
+    const rgb = [0, 0, 0];
+    for (let i = 0; i < data.length; i += 4) {
+        for (let c = 0; c < 3; c++) rgb[c] = data[i + c]! / 255;
+        light(rgb, 0);
+        for (let c = 0; c < 3; c++) now.data[i + c] = rgb[c]! * 255;
+        now.data[i + 3] = 255;
+    }
+    return now;
 }
 
 /** the Temp and Tint that turn a colour, 0-255, grey; undoes balanceOf() */

@@ -4,6 +4,16 @@ A photo editor in the browser, built around strong styles, quick edits and grain
 
 The photo you're on, its edits and its history are kept in the browser, so a refresh or a closed tab brings them back. **Recent** holds the last 20 photos you worked on: press one to go back to it, with its edits and history just as you left them, or its × to remove it. They live in this browser alone, and clearing its site data clears them, so keep your originals. If the browser runs short of room, it keeps fewer.
 
+## Photos it opens
+
+- **Everyday photos:** JPEG, PNG, WebP, AVIF, GIF and BMP, as far as the browser can
+- **HEIC**, as iPhones shoot, and **TIFF**
+- **RAW**, from most cameras: Sony ARW, Canon CR2 and CR3, Nikon NEF, Fujifilm RAF, Panasonic RW2, Olympus ORF, Pentax PEF, DNG and more
+
+A RAW takes a few seconds to develop. It starts out with much the same brightness and colours as the picture the camera made of it, and keeps more light than a screen can show, so **Exposure** and **Highlights** can bring back a sky that a JPEG would have lost. Merged into a trichrome, it's treated as an ordinary photo.
+
+RAWs are read by [LibRaw](https://www.libraw.org), through [LibRaw-Wasm](https://github.com/ybouane/LibRaw-Wasm), under the LGPL 2.1; HEICs by [libheif](https://github.com/strukturag/libheif), through [libheif-js](https://github.com/catdad-experiments/libheif-js), under the LGPL 3.0; and TIFFs by [UTIF](https://github.com/photopea/UTIF.js), under the MIT licence. Each only loads when it's needed.
+
 ## Trichrome
 
 Open or drop three shots of the same scene together, and they merge into one photo: red from the first, green from the second and blue from the third, in the order of their file names. Whatever stayed still keeps its own colours, and whatever moved, such as waves, clouds or people, comes apart into bright ones. It's how some of the first colour photos were made, and what a Harris shutter does.
@@ -128,12 +138,16 @@ It comes after the style and any selective colour, so it works with both.
 
 **Skin**, beside the dropper, finds the skin in the photo and adds it as a swatch, a little lighter and less orange, and more gently on deeper skin. The sliders are there to change it. It goes by colour alone, inside the crop, so sand or wood can fool it: use the dropper then, or for a second person with other skin.
 
-**Auto**, beside the tone chart, moves the sliders to suit your photo and its style, then leaves them to you: exposure, midtones, highlights, shadows, contrast, saturation and shift. One undo puts them all back. It goes by what's inside the crop.
+**Auto**, beside the tone chart, moves the sliders to suit your photo and its style, then leaves them to you: exposure, midtones, highlights, shadows, contrast, saturation, shift, temp and tint. One undo puts them all back. It goes by what's inside the crop.
+
+It looks for faces first, and lights the photo for them. Only faces too dark or too bright for anyone's skin move far, so deep skin stays deep and pale skin stays pale. Then it takes out some of any colour cast, judging by skin and by whatever is grey, but leaves candlelight and sunsets warm. A photo that's fine already hardly changes.
+
+Faces are found on your device by [face-api](https://github.com/vladmandic/face-api), under the MIT licence. It loads the first time you use Auto. A face turned away, or very small, may be missed: drag the ring onto it instead.
 
 Press it to go by the whole picture, or drag its ring onto your subject. The photo follows as you move; let go to keep it, or let go off the photo, or press Escape, to change nothing. Zoom in first for a small subject.
 
 - Thermal, Koi and Heron go for the balance of light and dark in the picture each came from, such as Koi's mostly black water
-- Every other style goes for a well-exposed photo
+- Every other style goes for well-lit faces, or a well-exposed photo when there are none
 - Highlights only ever come down and shadows only ever go up, as they do on most finished photos
 - A subject goes to a good middle brightness. In Koi and Heron it goes bright, like the fish and the bird; in Thermal, black if it's dark and red if it's bright
 
@@ -212,5 +226,10 @@ pnpm dev
 - `src/preview.ts`: the same colours without the grain, for the thumbnails and the tone chart
 - `src/bend.ts`: perspective, by tipping the photo
 - `src/work.ts`: keeps the last 20 photos and their histories between visits
+- `src/files.ts`: opens a photo file of any kind
+- `src/raw.ts`: develops RAW files
+- `src/heic.worker.ts`: opens HEICs, for browsers that can't
+- `src/faces.ts`, `src/face.worker.ts`: find the faces in a photo
+- `src/cast.ts`: judges the colour of the light, for Auto
 - `src/photo.ts`: opens a photo and makes its smaller copies; also draws the test card
 - `src/icons.ts`: pixel icons, one character per pixel

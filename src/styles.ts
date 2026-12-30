@@ -184,3 +184,7 @@ export const STYLES: Style[] = [
 
 export const styleOf = (id: string): Style =>
     STYLES.find((style) => style.id === id) ?? ORIGINAL;
+
+/** it takes the photo's light as it is, where the others stretch it to fit their colours */
+export const ownLight = (style: Style): boolean =>
+    style === ORIGINAL || !!style.film;
