@@ -17,6 +17,7 @@ import { START, type Look } from './look.ts';
 import type { Change } from './panel.ts';
 import { unlab } from './recolour.ts';
 import { buildSlider } from './slider.ts';
+import { onDouble } from './touch.ts';
 
 /** css pixels to each of the pad's own */
 const CHUNK = 2;
@@ -242,7 +243,7 @@ export function buildGrader(
             grip = null;
             change({}, true);
         });
-    canvas.addEventListener('dblclick', () => {
+    onDouble(canvas, () => {
         const { hue, tint } = region();
         set({ [hue]: START[hue], [tint]: START[tint] }, true);
     });

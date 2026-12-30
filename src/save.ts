@@ -4,6 +4,8 @@ import { button, el } from './dom.ts';
 import type { Size } from './frame.ts';
 import { keyRow } from './keys.ts';
 import { labelled, type Gamut } from './label.ts';
+import { longestOf } from './room.ts';
+import { isApple } from './touch.ts';
 
 /** the long side of a copy for sharing, in pixels */
 const SHARE = 2048;
@@ -17,6 +19,35 @@ export interface Save {
     sync(): void;
 }
 
+function download(files: File[]): void {
+    files.forEach((file, i) =>
+        // browsers can drop a second file sent at the same moment
+        setTimeout(() => {
+            const link = el('a');
+            link.href = URL.createObjectURL(file);
+            link.download = file.name;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+        }, i * 300),
+    );
+}
+
+/** an iPhone only puts a photo in Photos from its share sheet, and a download goes elsewhere */
+const goesByShare = (files: File[]): boolean =>
+    isApple() && !!navigator.canShare?.({ files });
+
+/** false when the sheet was put away without using it */
+async function share(files: File[]): Promise<boolean> {
+    try {
+        await navigator.share({ files });
+    } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError')
+            return false;
+        download(files);
+    }
+    return true;
+}
+
 export function buildSave(
     /** the size is each page's */
     picture: () => Size & { pages: number; name: string },
@@ -28,6 +59,8 @@ export function buildSave(
     onStart: () => void,
     /** how it's getting on, for wherever shows once the panel has gone */
     onNews: (text: string) => void,
+    /** it's ready, but the phone wants another tap before it will share it */
+    onReady: (files: number, share: () => Promise<boolean>) => void,
 ): Save {
     let long = Infinity;
     let kind: Kind = 'jpeg';
@@ -77,8 +110,10 @@ export function buildSave(
         gamuts.press(gamut);
         if (busy) return;
         const { width, height, pages } = picture();
-        const scale = Math.min(1, long / Math.max(width, height));
-        says.textContent = `${pages > 1 ? `${pages} files, ` : ''}${Math.round(width * scale)} × ${Math.round(height * scale)} px`;
+        const most = Math.min(long, longestOf({ width, height }));
+        const scale = Math.min(1, most / Math.max(width, height));
+        const isCut = most < long;
+        says.textContent = `${pages > 1 ? `${pages} files, ` : ''}${Math.round(width * scale)} × ${Math.round(height * scale)} px${isCut ? ', the most that fits here' : ''}`;
     }
 
     function tell(text: string): void {
@@ -90,12 +125,13 @@ export function buildSave(
         if (busy) return;
         busy = true;
         go.disabled = true;
-        const { name } = picture();
+        const { name, width, height } = picture();
+        const most = Math.min(long, longestOf({ width, height }));
         const file = kind;
         const colours = gamut;
         onStart();
         try {
-            const papers = await print(long, (done) => {
+            const papers = await print(most, (done) => {
                 tell(`Developing, ${Math.round(done * 100)}%`);
             });
             const blobs: Blob[] = [];
@@ -108,18 +144,24 @@ export function buildSave(
                 if (!blob) throw new Error('no file');
                 blobs.push(await labelled(blob, colours));
             }
-            for (const [i, blob] of blobs.entries()) {
-                // browsers can drop a second file sent at the same moment
-                if (i) await new Promise((next) => setTimeout(next, 300));
-                const link = el('a');
-                link.href = URL.createObjectURL(blob);
+            const files = blobs.map((blob, i) => {
                 const page = blobs.length > 1 ? `-${i + 1}` : '';
-                link.download = `${name.replace(/\.[^.]+$/, '')}-fieldstrip${page}.${file === 'jpeg' ? 'jpg' : 'png'}`;
-                link.click();
-                setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-            }
+                return new File(
+                    [blob],
+                    `${name.replace(/\.[^.]+$/, '')}-fieldstrip${page}.${file === 'jpeg' ? 'jpg' : 'png'}`,
+                    { type: `image/${file}` },
+                );
+            });
             const bytes = blobs.reduce((sum, blob) => sum + blob.size, 0);
-            tell(`Saved, ${(bytes / 1e6).toFixed(1)} MB`);
+            const size = `${(bytes / 1e6).toFixed(1)} MB`;
+            if (goesByShare(files)) {
+                tell('');
+                says.textContent = `Ready, ${size}`;
+                onReady(files.length, () => share(files));
+            } else {
+                download(files);
+                tell(`Saved, ${size}`);
+            }
         } catch {
             tell(
                 long === Infinity

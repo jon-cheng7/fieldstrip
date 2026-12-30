@@ -30,6 +30,11 @@
     display: none !important;
 }
 
+/* pulling a menu down mustn't reload the page */
+html {
+    overscroll-behavior: none;
+}
+
 body {
     background: var(--fs-stage);
     color: var(--fs-ink);
@@ -852,6 +857,22 @@ body {
     clip-path: var(--fs-notch);
     font-weight: 700;
     color: var(--fs-on-accent);
+}
+
+/* an export waiting for a tap */
+.fs-offer {
+    grid-area: stage;
+    z-index: 1;
+    align-self: end;
+    justify-self: center;
+    display: flex;
+    gap: 6px;
+    margin-bottom: calc(var(--fs-low) + 16px);
+}
+
+.fs-offer .fs-btn {
+    height: 44px;
+    min-width: 44px;
 }
 
 .fs-note:empty {
@@ -2031,7 +2052,7 @@ body {
 
     .fs-logo svg + svg,
     .fs-title,
-    .fs-btn:not(.fs-key) span {
+    .fs-bar .fs-btn:not(.fs-key) span {
         display: none;
     }
 
@@ -2089,5 +2110,169 @@ body {
 
     .fs-range {
         height: 36px;
+    }
+}
+
+/* fingers: room to press, wherever there's no mouse */
+
+@media (pointer: coarse) {
+    body {
+        user-select: none;
+        -webkit-touch-callout: none;
+    }
+
+    .fs-menus,
+    .fs-inner,
+    .fs-body,
+    .fs-steps {
+        overscroll-behavior: contain;
+    }
+
+    .fs-btn,
+    .fs-key {
+        height: 44px;
+    }
+
+    .fs-bar .fs-btn {
+        min-width: 44px;
+    }
+
+    .fs-clear,
+    .fs-ink,
+    .fs-skin,
+    .fs-title-row .fs-key,
+    .fs-auto.fs-picker,
+    .fs-auto.fs-sun {
+        width: 44px;
+        height: 44px;
+    }
+
+    .fs-skin {
+        width: auto;
+    }
+
+    .fs-switch {
+        min-height: 44px;
+        margin: 4px 0 0;
+    }
+
+    .fs-tick {
+        width: 20px;
+        height: 20px;
+    }
+
+    .fs-tick:checked::before {
+        margin: 2px;
+    }
+
+    .fs-row,
+    .fs-range,
+    .fs-value,
+    .fs-check,
+    .fs-head {
+        height: 36px;
+    }
+
+    .fs-chip {
+        height: 36px;
+    }
+
+    .fs-range::-webkit-slider-thumb {
+        width: 20px;
+        height: 30px;
+        margin-top: -13px;
+    }
+
+    .fs-range::-moz-range-thumb {
+        width: 20px;
+        height: 30px;
+    }
+
+    .fs-level {
+        height: 30px;
+        border-radius: 15px;
+        background:
+            linear-gradient(var(--fs-ink), var(--fs-ink)) calc(50% - 18px) 0 /
+                2px 100% no-repeat,
+            linear-gradient(var(--fs-ink), var(--fs-ink)) calc(50% + 18px) 0 /
+                2px 100% no-repeat,
+            var(--fs-accent);
+    }
+
+    .fs-level::-webkit-slider-thumb {
+        width: 32px;
+        height: 24px;
+        border-radius: 12px;
+    }
+
+    .fs-level::-moz-range-thumb {
+        width: 32px;
+        height: 24px;
+        border-radius: 12px;
+    }
+
+    .fs-step {
+        padding-block: 13px;
+    }
+
+    .fs-lcd button {
+        height: 36px;
+    }
+
+    .fs-lcd .fs-turn {
+        width: 44px;
+    }
+
+    .fs-forget {
+        min-width: 24px;
+        height: 24px;
+    }
+
+    /* they can be pressed from a little way off */
+    .fs-forget::after,
+    .fs-grip::after {
+        content: '';
+        position: absolute;
+        inset: -8px;
+    }
+
+    .fs-grip::after {
+        inset: -12px;
+    }
+
+    /* under 16px, an iPhone zooms the whole page in to type */
+    .fs-rename {
+        height: 32px;
+        font-size: 16px;
+    }
+
+    /* the menu can be scrolled past them, and they still take a sideways drag */
+    .fs-slot-key {
+        touch-action: pan-y;
+    }
+}
+
+@media (max-width: 760px) and (pointer: coarse) {
+    /* a pinch or a tap on the photo does the same */
+    .fs-bar > .fs-zoom {
+        display: none;
+    }
+
+    .fs-tags,
+    .fs-tag {
+        height: 40px;
+    }
+
+    /* room either side, and below, to scroll by */
+    .fs-pad {
+        width: calc(100% - 48px);
+        height: 120px;
+        margin-inline: 24px;
+    }
+}
+
+@media (max-width: 340px) and (pointer: coarse) {
+    .fs-bar .fs-btn {
+        min-width: 40px;
     }
 }

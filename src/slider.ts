@@ -1,6 +1,7 @@
 // One slider, with its name and its number
 
 import { button, el } from './dom.ts';
+import { onDouble } from './touch.ts';
 
 export interface Slider {
     node: HTMLElement;
@@ -52,6 +53,6 @@ export function buildSlider(
     });
     range.addEventListener('change', () => move(range.valueAsNumber, true));
     range.title = 'Double-click to reset';
-    range.addEventListener('dblclick', () => move(start, true));
+    onDouble(range, () => move(start, true));
     return { node, show };
 }

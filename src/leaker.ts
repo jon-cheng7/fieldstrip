@@ -5,6 +5,7 @@ import { leakAt, leakOf } from './leak.ts';
 import { START, type Look } from './look.ts';
 import type { Change } from './panel.ts';
 import { buildSlider } from './slider.ts';
+import { onDouble } from './touch.ts';
 
 /** css pixels to each of the pad's own */
 const CHUNK = 2;
@@ -139,7 +140,7 @@ export function buildLeaker(change: Change): {
             dragging = false;
             change({}, true);
         });
-    canvas.addEventListener('dblclick', () =>
+    onDouble(canvas, () =>
         set({ leak: START.leak, leakWay: START.leakWay }, true),
     );
 

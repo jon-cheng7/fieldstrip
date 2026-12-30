@@ -2,7 +2,8 @@
 
 import { el, pen } from './dom.ts';
 import { eased } from './light.ts';
-import { flattened, openRaw, RAWS, type Deep } from './raw.ts';
+import { flattened, halved, openRaw, RAWS, type Deep } from './raw.ts';
+import { canHold } from './room.ts';
 
 export interface Opened {
     image: ImageBitmap | HTMLCanvasElement;
@@ -70,7 +71,7 @@ function openHeic(file: ArrayBuffer): Promise<ImageBitmap> {
     }).finally(() => worker.terminate());
 }
 
-async function openTiff(file: ArrayBuffer): Promise<HTMLCanvasElement> {
+async function openTiff(file: ArrayBuffer): Promise<Opened['image']> {
     const all = await import('utif2');
     // it's an older kind of package, which may come wrapped
     const { decode, decodeImage, toRGBA8 } =
@@ -84,14 +85,16 @@ async function openTiff(file: ArrayBuffer): Promise<HTMLCanvasElement> {
     if (!page) throw new Error('an empty TIFF');
     decodeImage(file, page);
     const pixels = new Uint8ClampedArray(toRGBA8(page));
-    return canvasOf(new ImageData(pixels, page.width, page.height));
+    const image = new ImageData(pixels, page.width, page.height);
+    return canHold(image) ? canvasOf(image) : createImageBitmap(image);
 }
 
 /** throws when it's no kind of photo we know */
 export async function openFile(file: File): Promise<Opened> {
     const kind = kindOf(file);
     if (RAWS.includes(kind)) {
-        const deep = await openRaw(file);
+        let deep = await openRaw(file);
+        while (!canHold(deep)) deep = halved(deep);
         const { range } = deep;
         const shown = flattened(deep, (tone) => eased(tone * range, range));
         return { image: canvasOf(shown), deep };

@@ -5,6 +5,7 @@ import { el, pen } from './dom.ts';
 import { glowInk, spreadOf, wheel } from './halation.ts';
 import { START, type Look } from './look.ts';
 import type { Change } from './panel.ts';
+import { onDouble } from './touch.ts';
 
 /** css pixels to each of the pad's own */
 const CHUNK = 2;
@@ -166,7 +167,7 @@ export function buildGlow(change: Change): GlowPad {
             dragging = false;
             change({}, true);
         });
-    canvas.addEventListener('dblclick', () => {
+    onDouble(canvas, () => {
         const { hue, spread } = START;
         set(look.own ? { spread } : { hue, spread }, true);
     });

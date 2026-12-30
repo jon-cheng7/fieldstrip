@@ -5,6 +5,7 @@ import { el, pen } from './dom.ts';
 import { START, type Look } from './look.ts';
 import type { Change } from './panel.ts';
 import { drift } from './split.ts';
+import { onDouble } from './touch.ts';
 
 /** css pixels to each of the pad's own */
 const CHUNK = 2;
@@ -153,7 +154,7 @@ export function buildSplitter(change: Change): {
             hand = null;
             change({}, true);
         });
-    canvas.addEventListener('dblclick', () =>
+    onDouble(canvas, () =>
         set({ split: START.split, splitWay: START.splitWay }, true),
     );
 

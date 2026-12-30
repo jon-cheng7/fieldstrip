@@ -34,6 +34,7 @@ import { buildShaker } from './shaker.ts';
 import { buildSlider, buildValue } from './slider.ts';
 import type { Slots } from './slots.ts';
 import { UNDATED, type Stamp } from './stamp.ts';
+import { onDouble } from './touch.ts';
 import { buildSplitter } from './splitter.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
 import { buildSwatches } from './swatches.ts';
@@ -613,7 +614,7 @@ export function buildPanel(
     tilt.addEventListener('change', () =>
         handling.tilt(tilt.valueAsNumber, true),
     );
-    tilt.addEventListener('dblclick', () => handling.tilt(0, true));
+    onDouble(tilt, () => handling.tilt(0, true));
     const setLevelling = (on: boolean): void => {
         if (on) {
             setBending(false);

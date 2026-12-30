@@ -4,6 +4,7 @@
 import { button, el } from './dom.ts';
 import type { Mix } from './frame.ts';
 import { LAYERS, type Shot } from './trichrome.ts';
+import { onDouble } from './touch.ts';
 
 export interface SlotsHears {
     /** asks for a photo to put there */
@@ -127,7 +128,7 @@ export function buildSlots(hears: SlotsHears): Slots {
         };
         key.addEventListener('pointerup', (e) => drop(e, true));
         key.addEventListener('pointercancel', (e) => drop(e, false));
-        key.addEventListener('dblclick', () => {
+        onDouble(key, () => {
             if (full(slot)) hears.reset(slot);
         });
         key.addEventListener('keydown', (e) => {

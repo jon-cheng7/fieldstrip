@@ -38,6 +38,7 @@ import {
     type Tool,
     type ZoomWay,
 } from './tools.ts';
+import { isFinger } from './touch.ts';
 
 export interface Stage {
     node: HTMLElement;
@@ -96,6 +97,8 @@ export interface StageHears {
     subject(part: Partial<Look>, done: boolean): void;
     /** an ellipse is drawn, or given up */
     drawn(): void;
+    /** a finger rests on the photo to see the original, or has let go */
+    peeked(on: boolean): void;
     /** the date was dragged towards a corner, each 0 or 1; null when it was given up */
     dated(side: Point | null, done: boolean): void;
     /** a spot of the photo was dragged this far up, in css pixels; null when it was given up */
@@ -162,6 +165,13 @@ const STEM = 64;
 /** degrees from level or upright that count as it */
 const SNAP = 4;
 const CLICK = 5;
+/** a finger is never quite still */
+const TAP = 10;
+/** how long a finger rests on the photo to see the original, in ms */
+const REST = 350;
+/** what a finger can hold, where a mouse has HOLD */
+const FINGER = 22;
+const near = (): number => (isFinger() ? FINGER : HOLD);
 /** a drawn line or ellipse shorter than this was a slip */
 const SLIP = 20;
 /** how far to scroll to double the size, in css pixels; a mouse wheel's click is about 100 */
@@ -284,6 +294,13 @@ export function buildStage(hears: StageHears): Stage {
     let spare: [number, number, number, number] = [0, 0, 0, 0];
     let drag: Drag | null = null;
     let moved = false;
+    /** where each finger on the photo is, by its pointer's id */
+    const fingers = new Map<number, Point>();
+    /** two fingers zooming: how far apart they began, the zoom then, and where they are */
+    let pinch: { far: number; from: number; at: Point } | null = null;
+    let resting = 0;
+    /** a finger is resting to see the original */
+    let peeks = false;
     /** true while the photo swings into place by itself */
     let settling = false;
     let hush = 0;
@@ -585,7 +602,8 @@ export function buildStage(hears: StageHears): Stage {
     /** which side or corner of the crop is under a point; null when outside it, 0 and 0 inside */
     function sideAt(atX: number, atY: number): Point | null {
         const box = crop.getBoundingClientRect();
-        const grip = (length: number): number => Math.min(GRIP, length / 3);
+        const grip = (length: number): number =>
+            Math.min(isFinger() ? GRIP * 1.5 : GRIP, length / 3);
         const which = (v: number, low: number, top: number): number | null => {
             const near = grip(top - low);
             if (v < low - near || v > top + near) return null;
@@ -667,7 +685,7 @@ export function buildStage(hears: StageHears): Stage {
             lying(size, frame, marked.still),
             marked.feather,
             under(x, y),
-            HOLD * sharpness() * view.scale,
+            near() * sharpness() * view.scale,
         );
     }
 
@@ -676,12 +694,12 @@ export function buildStage(hears: StageHears): Stage {
         if (!date || borrowed || framing || zooming() || grabbing())
             return false;
         const at = under(x, y);
-        const near = HOLD * sharpness() * view.scale;
+        const reach = near() * sharpness() * view.scale;
         return (
-            at.x > date.left - near &&
-            at.y > date.top - near &&
-            at.x < date.left + date.width + near &&
-            at.y < date.top + date.height + near
+            at.x > date.left - reach &&
+            at.y > date.top - reach &&
+            at.x < date.left + date.width + reach &&
+            at.y < date.top + date.height + reach
         );
     }
 
@@ -839,19 +857,79 @@ export function buildStage(hears: StageHears): Stage {
         return { kind: 'look', x, y, middle };
     }
 
+    /** how far apart the first two fingers are, and the middle of them */
+    function spread(): { far: number; at: Point } | null {
+        const [a, b] = fingers.values();
+        return a && b
+            ? {
+                  far: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+                  at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+              }
+            : null;
+    }
+
+    /** zooms as two fingers part, and moves the photo along with them */
+    function followPinch(): void {
+        const now = spread();
+        if (!pinch || !now) return;
+        // about where they were, as the whole photo can't be moved until it's zoomed
+        const { x, y } = pinch.at;
+        const aim = (pinch.from * now.far) / pinch.far;
+        zoomAt(x + aside(x), y, Math.abs(aim - 1) < CATCH ? 1 : aim);
+        pinch.at = now.at;
+        if (zoom === null) return;
+        const step = view.scale * sharpness();
+        middle = {
+            x: middle.x - (now.at.x - x) * step,
+            y: middle.y - (now.at.y - y) * step,
+        };
+        lay();
+    }
+
     node.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 || !e.isPrimary || settling) return;
         if (tools.node.contains(e.target as Node)) return;
+        const onDivider = divider.contains(e.target as Node);
+        if (e.pointerType === 'touch' && !onDivider) {
+            if (e.isPrimary) fingers.clear();
+            fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (fingers.size > 1) {
+                // a crop's drag carries on, as it can't be zoomed
+                if (framing || pinch) return;
+                end(e, false);
+                const now = settling ? null : spread();
+                if (!now) return;
+                pinch = { ...now, from: zoom ?? fitted };
+                node.setPointerCapture(e.pointerId);
+                return;
+            }
+        }
+        if (e.button !== 0 || !e.isPrimary || settling) return;
         tools.close();
-        if (divider.contains(e.target as Node)) return;
+        if (onDivider) return;
         drag = begin(e);
         moved = false;
         if (!drag) return;
+        if (drag.kind === 'look' && e.pointerType === 'touch')
+            resting = window.setTimeout(() => {
+                if (moved || drag?.kind !== 'look') return;
+                peeks = true;
+                hears.peeked(true);
+            }, REST);
         e.preventDefault();
         node.setPointerCapture(e.pointerId);
     });
 
+    // a finger resting on the photo would open the browser's own menu
+    node.addEventListener('contextmenu', (e) => {
+        if (isFinger()) e.preventDefault();
+    });
+
     node.addEventListener('pointermove', (e) => {
+        if (fingers.has(e.pointerId))
+            fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pinch) return followPinch();
+        // the second finger while the first one crops
+        if (peeks || (e.pointerType === 'touch' && !e.isPrimary)) return;
         const y = e.clientY;
         const x = e.clientX + (drag ? shift : aside(e.clientX));
         if (!drag) {
@@ -875,8 +953,10 @@ export function buildStage(hears: StageHears): Stage {
             return;
         }
         if ('x' in drag) {
-            if (Math.hypot(x - drag.x, y - drag.y) > CLICK) moved = true;
+            const slack = e.pointerType === 'touch' ? TAP : CLICK;
+            if (Math.hypot(x - drag.x, y - drag.y) > slack) moved = true;
             if (!moved) return;
+            clearTimeout(resting);
         }
         if (drag.kind === 'outside')
             drag = choose(drag.x, drag.y, x - drag.x, y - drag.y);
@@ -1020,6 +1100,12 @@ export function buildStage(hears: StageHears): Stage {
         const [x, y] = [e.clientX + shift, e.clientY];
         drag = null;
         syncTool();
+        clearTimeout(resting);
+        if (peeks) {
+            peeks = false;
+            hears.peeked(false);
+            return;
+        }
         if (!was) return;
         switch (was.kind) {
             case 'look':
@@ -1098,8 +1184,15 @@ export function buildStage(hears: StageHears): Stage {
                 );
         }
     }
-    node.addEventListener('pointerup', (e) => end(e, true));
-    node.addEventListener('pointercancel', (e) => end(e, false));
+    const lift = (e: PointerEvent, dropped: boolean): void => {
+        fingers.delete(e.pointerId);
+        if (pinch) {
+            // the finger that's left does nothing until it's lifted too
+            if (fingers.size < 2) pinch = null;
+        } else if (e.isPrimary) end(e, dropped);
+    };
+    node.addEventListener('pointerup', (e) => lift(e, true));
+    node.addEventListener('pointercancel', (e) => lift(e, false));
     node.addEventListener(
         'wheel',
         (e) => {

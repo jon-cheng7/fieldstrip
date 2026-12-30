@@ -34,6 +34,7 @@ import { halved, type Deep } from './raw.ts';
 import { MOST, pack } from './recolour.ts';
 import { splitOf, splitReach, SPLITS } from './split.ts';
 import { streakOf } from './streak.ts';
+import { canHold } from './room.ts';
 import { AMONG, APART, rimOf, turnOf } from './solarise.ts';
 import {
     dayOn,
@@ -567,7 +568,15 @@ export function buildEngine(
             readyHeld(held, image, fits.width);
             return;
         }
-        const over = Math.max(image.width, image.height) / most;
+        let over = Math.max(image.width, image.height) / most;
+        while (
+            over > 1 &&
+            !canHold({
+                width: Math.floor(image.width / over),
+                height: Math.floor(image.height / over),
+            })
+        )
+            over *= 1.25;
         let fits: Subject['full'] = image;
         if (over > 1) {
             fits = document.createElement('canvas');

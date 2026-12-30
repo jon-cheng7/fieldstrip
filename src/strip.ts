@@ -18,6 +18,7 @@ import {
 import { splitUp } from './split.ts';
 import { streaked } from './streak.ts';
 import { STYLES } from './styles.ts';
+import { isFinger } from './touch.ts';
 
 /** a thumbnail's long side */
 const LONG = 160;
@@ -123,8 +124,14 @@ export function buildStrip(hears: StripHears): Strip {
     }
 
     function savedCard(saved: Saved) {
-        const card = buildCard(saved.name, () => hears.wear(saved));
-        card.node.title = 'Double-click to rename';
+        const card = buildCard(saved.name, () => {
+            const isWorn = card.node.getAttribute('aria-pressed') === 'true';
+            if (isWorn && isFinger()) rename();
+            else hears.wear(saved);
+        });
+        card.node.title = isFinger()
+            ? 'Tap again to rename'
+            : 'Double-click to rename';
         const forget = button('×', () => {
             if (!forget.classList.contains('fs-sure')) return ask(true);
             mine = mine.filter((other) => other.saved !== saved);
@@ -148,6 +155,7 @@ export function buildStrip(hears: StripHears): Strip {
         forget.addEventListener('blur', () => ask(false));
 
         function rename(): void {
+            if (box.querySelector('.fs-rename')) return;
             const field = el('input', 'fs-rename');
             field.value = saved.name;
             field.maxLength = 24;

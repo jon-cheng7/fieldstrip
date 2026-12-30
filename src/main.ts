@@ -10,7 +10,7 @@ import { isGrey } from './burn.ts';
 import { ORIGINAL } from './styles.ts';
 import { bent, carried, FLAT, isNear } from './bend.ts';
 import { BARE, matOf, reshaped } from './border.ts';
-import { button, el } from './dom.ts';
+import { button, clearKey, el } from './dom.ts';
 import type { CompareWay } from './tools.ts';
 import { buildDrop } from './drop.ts';
 import {
@@ -67,6 +67,7 @@ import { buildStage } from './stage.ts';
 import { buildStrip } from './strip.ts';
 import { isPicked, skinIn } from './skin.ts';
 import { cssOf } from './swatches.ts';
+import { hintByTouch } from './touch.ts';
 import { Mismatch, mixOnto } from './trichrome.ts';
 import { printOf } from './alike.ts';
 import { buildRecent } from './recent.ts';
@@ -163,6 +164,7 @@ const stage = buildStage({
         if (!done) panel.sync(look);
     },
     drawn: () => panel.drawn(),
+    peeked: (on) => peek(on ? 'finger' : null),
     dated: (side, done) => {
         dateFrom ??= frame.stamp.side;
         const to = side ?? dateFrom;
@@ -968,6 +970,7 @@ function show(next: Photo, id: string, work: Work | null = null): void {
     land();
     comparing = null;
     slots.release();
+    dropOffer();
     mixing = null;
     if (!awake) {
         awake = true;
@@ -1204,9 +1207,35 @@ const save = buildSave(
         return { width: width / pages, height, pages, name: photo.name };
     },
     print,
-    () => exportDrop.close(),
+    () => {
+        exportDrop.close();
+        dropOffer();
+    },
     (text) => stage.say(text),
+    (files, share) => {
+        offerKey.textContent = files > 1 ? 'Save photos' : 'Save photo';
+        sharing = share;
+        offer.hidden = false;
+    },
 );
+/** shows the phone's share sheet for the last export */
+let sharing: (() => Promise<boolean>) | null = null;
+const offerKey = button(
+    '',
+    () => void sharing?.().then((used) => used && dropOffer()),
+    'fs-btn fs-main',
+);
+const offer = el(
+    'div',
+    'fs-offer',
+    offerKey,
+    clearKey('Put away', () => dropOffer()),
+);
+offer.hidden = true;
+function dropOffer(): void {
+    offer.hidden = true;
+    sharing = null;
+}
 const exportKey = key('save', 'Export', () => exportDrop.toggle(), 'fs-main');
 const exportDrop = buildDrop(exportKey, 'Export', save.nodes, save.sync);
 
@@ -1314,9 +1343,11 @@ app.append(
     ),
     stage.node,
     ask,
+    offer,
     camera.node,
     panel.node,
 );
+hintByTouch((text) => stage.say(text));
 panel.hold(null);
 setIdle(true);
 void wake().then(listRecents);

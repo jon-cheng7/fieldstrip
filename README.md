@@ -55,7 +55,8 @@ Shrinking a photo averages its grain away. Click the photo to see the grain at i
     - **Scrub:** drag right to zoom in and left to zoom out, about the spot you grabbed
     - **Box:** drag a box round something to fill the stage with it
 - **Grab**, below that, changes the light where you point. Drag up on the photo to lighten tones like the one you're on, or down to darken them. Dark ones move Shadows, light ones Highlights and those between Midtones. Hold G to borrow it
-- **The zoom button:** shows the size now. Click it, or the photo, for true size and back
+- **By touch:** two fingers zoom and move the photo, a tap goes to true size and back, and a finger resting on it shows the original
+- **The zoom button:** shows the size now. Phones go without it. Click it, or the photo, for true size and back
 
 While the camera's body is in hand, the photo stays fitted for cropping.
 
@@ -76,7 +77,7 @@ Turning and flipping by drag need the Pan tool, with the whole photo showing. Th
 
 Every finished change goes on the pile on the History button, with undone ones left hollow. Open it to jump to any of them. Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Opening another photo starts it fresh, with no edits and a new pile. If it's one of your recent photos, its old edits are on the pile too, and an undo brings them back. A photo is known by what's in its file, so it can be renamed or moved, but a resized, edited or re-saved copy counts as a new one. A new photo that looks like a recent one, such as the next shot in a burst or a smaller copy, starts fresh too, with that one's edits an undo away. To carry your settings over, save them as a look first.
 
-Export saves a JPEG or PNG, at full size or 2048 pixels long for sharing. With two pages, that's the size of each.
+Export saves a JPEG or PNG, at full size or 2048 pixels long for sharing. With two pages, that's the size of each. On an iPhone or iPad, press **Save photo** once it's ready, then Save Image in the share sheet to put it in Photos. If a photo is too big for one of them to save whole, the panel shows the most that fits.
 
 **Wide colour** labels the file as Display P3, so phones and other wide-colour screens show it as rich as a wide-gamut monitor does while you edit. **Standard** labels it as sRGB, for printing, or if you edit on a standard or calibrated screen. The numbers in the file are the same either way.
 
@@ -88,14 +89,6 @@ Move off it, or turn to something else, and it folds up again but leaves the men
 
 Grain and Halation, in the Film menu, are grey until you tick them. Halation has a glow pad: a lamp in the dark. Drag round it for the glow's colour, and in or out for its size.
 
-**Date**, below them, stamps the day the photo was taken in its corner. It comes from the photo's own details; when there are none, a calendar opens to pick one from. Drag its big numbers up or down to get about quickly, or press a day. There are six looks:
-
-- **Quartz**, **Dots** and **Video:** a date camera's orange numbers, red ones made of dots, and a camcorder's white ones
-- **Margin** and **Ink:** a lab's small print, and a rubber stamp, on a white border
-- **Edge:** the writing along the edge of a film, on a black border
-
-The last three bring their border with them, and take it away again. While the Film menu is open, drag the date on the photo to move it to another corner. **Size** makes it smaller or larger, up to what fits the photo or the border. It lies under the grain, and the style thumbnails don't show it.
-
 - The glow starts as film's own: orange in colour, grey in black and white
 - **Match light source** gives every light a glow in its own colour instead. The pad goes grey, and only sets the size
 - **Strength** is how much it glows
@@ -104,9 +97,17 @@ The last three bring their border with them, and take it away again. While the F
 
 Smaller film formats glow wider.
 
+**Date**, below them in the Film menu, stamps its corner with the day the photo was taken. It comes from the photo's own details; when there are none, a calendar opens to pick one from. Drag its big numbers up or down to get about quickly, or press a day. There are six looks:
+
+- **Quartz**, **Dots** and **Video:** a date camera's orange numbers, red ones made of dots, and a camcorder's white ones
+- **Margin** and **Ink:** a lab's small print, and a rubber stamp, on a white border
+- **Edge:** the writing along the edge of a film, on a black border
+
+The last three bring their border with them, and take it away again. While the Film menu is open, drag the date on the photo to move it to another corner. **Size** makes it smaller or larger, up to what fits the photo or the border. It lies under the grain, and the style thumbnails don't show it.
+
 The parts are also icons along the top of the menu, for swapping between menus without opening the camera. Press a slider's number, or double-click the slider, to put it back.
 
-- **Filter:** your photo in every style, and the style's shift and strength. **Save look** keeps all your settings as a card of your own, but not the framing or the subject. Double-click its name to change it
+- **Filter:** your photo in every style, and the style's shift and strength. **Save look** keeps all your settings as a card of your own, but not the framing or the subject. Double-click it to change its name, or by touch, tap it again once you're wearing it
 - **Lens:** every tweak to the photo: exposure, contrast, midtones, highlights, shadows, clarity, sharpen, dehaze, temp, tint and saturation. Tint takes a green cast off indoor light, or a pink one. Sharpen works on the finest detail at the size you're looking at, so click the photo for true size to judge a full-size export. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are below
 - **Shutter:** effects: long exposure, colour split, lens flare, oil film, prism, diopter, ribbed glass, light leaks and vignette, as below. They always come after the style and everything in Lens
 - **Film:** grain, and halation: the glow film gives bright lights
@@ -221,6 +222,8 @@ pnpm dev
 - `src/taken.ts`: finds the day a photo was taken
 - `src/history.ts`: every change, in order, and its name
 - `src/save.ts`: the export panel
+- `src/room.ts`: how big a canvas the browser can hold
+- `src/touch.ts`: double taps, and hints for fingers
 - `src/recent.ts`: the Recent list
 - `src/alike.ts`: tells when two photos look alike
 - `src/label.ts`: labels a saved file with what its colours mean

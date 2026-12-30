@@ -3,6 +3,7 @@
 import { el, pen } from './dom.ts';
 import { START, type Look } from './look.ts';
 import type { Change } from './panel.ts';
+import { onDouble } from './touch.ts';
 
 /** css pixels to each of the pad's own */
 const CHUNK = 2;
@@ -110,7 +111,7 @@ export function buildRibber(change: Change): {
             dragging = false;
             change({}, true);
         });
-    canvas.addEventListener('dblclick', () =>
+    onDouble(canvas, () =>
         set({ ribsWide: START.ribsWide, ribsWay: START.ribsWay }, true),
     );
 
