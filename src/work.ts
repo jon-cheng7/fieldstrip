@@ -1,7 +1,8 @@
 // The last photos you worked on, each with its history, kept in the browser. The newest comes back by itself after a refresh
 
 import { apart, type Print } from './alike.ts';
-import { WHOLE } from './frame.ts';
+import { WHOLE, type Frame } from './frame.ts';
+import { UNDATED } from './stamp.ts';
 import type { Step } from './history.ts';
 import { mended, START } from './look.ts';
 
@@ -158,7 +159,11 @@ const whole = (
                   ...s,
                   edit: {
                       look: mended(s.edit.look),
-                      frame: { ...WHOLE, ...s.edit.frame },
+                      frame: {
+                          ...WHOLE,
+                          ...s.edit.frame,
+                          stamp: { ...UNDATED, ...s.edit.frame.stamp },
+                      },
                   },
               })),
               at: edits.at,
@@ -188,6 +193,11 @@ export async function lastWork(): Promise<Work | null> {
     return whole(await idOf(files), files, edits);
 }
 
+const undated = (frame: Frame): Frame => ({
+    ...frame,
+    stamp: { ...frame.stamp, day: null },
+});
+
 /** a new photo's history, with the edits of the recent one most like it an undo away; null when none is */
 export async function lent(id: string, print: Print): Promise<Work | null> {
     const near = (await recents())
@@ -207,7 +217,12 @@ export async function lent(id: string, print: Print): Promise<Work | null> {
             id,
             files: [],
             steps: [
-                { edit, name: 'Edits from', value: recent.name },
+                {
+                    // a date picked for that one isn't this one's
+                    edit: { look: edit.look, frame: undated(edit.frame) },
+                    name: 'Edits from',
+                    value: recent.name,
+                },
                 { edit: fresh, name: 'Opened', value: '' },
             ],
             at: 1,

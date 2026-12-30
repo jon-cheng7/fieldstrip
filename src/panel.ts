@@ -1,5 +1,6 @@
 // The menu beside the photo: the tone chart, then the dials for whichever camera part is in hand
 
+import { buildDater } from './dater.ts';
 import { button, clearKey, el, pen } from './dom.ts';
 import type { FinishName } from './finish.ts';
 import { buildGlow } from './glow.ts';
@@ -32,6 +33,7 @@ import { buildRibber } from './ribber.ts';
 import { buildShaker } from './shaker.ts';
 import { buildSlider, buildValue } from './slider.ts';
 import type { Slots } from './slots.ts';
+import { UNDATED, type Stamp } from './stamp.ts';
 import { buildSplitter } from './splitter.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
 import { buildSwatches } from './swatches.ts';
@@ -58,6 +60,7 @@ export interface Handling {
     unbend(): void;
     border(part: Partial<Border>, done: boolean): void;
     borderShape(shape: BorderShape): void;
+    stamp(part: Partial<Stamp>, done: boolean): void;
     startOver(): void;
 }
 
@@ -537,6 +540,9 @@ export function buildPanel(
             effect('Halation', 'halationOn', 'greys', change, ...glows),
         ],
     };
+    const dater = buildDater(handling.stamp);
+    /** the photo's own, for the date stamp */
+    let day: Photo['day'] = null;
     const nodes = (part: keyof typeof controls): Node[] =>
         controls[part].map((c) => c.node);
     const styleBody = el('fieldset', 'fs-set', ...nodes('filter'));
@@ -788,8 +794,12 @@ export function buildPanel(
                 'threshold',
                 'mist',
             ],
-            change,
+            (part, done) => {
+                handling.stamp(UNDATED, false);
+                change(part, done);
+            },
             ...nodes('film'),
+            dater.node,
         ),
         body: section(
             'Body',
@@ -864,6 +874,7 @@ export function buildPanel(
             unbend.hidden = !isTipped(frame.tip);
             tilt.value = String(frame.tilt);
             tiltValue.show(`${frame.tilt.toFixed(1).replace('-', '−')}°`);
+            dater.sync(frame.stamp, day);
         },
         levelled: () => setLevelling(false),
         moving: () => {
@@ -873,6 +884,8 @@ export function buildPanel(
         drawn: () => setDrawing(false),
         wear: finish.press,
         describe: (photo) => {
+            day = photo.day;
+            dater.close();
             const rows = [
                 ['File', fileName(photo.name)],
                 ['Width', `${photo.width} px`],

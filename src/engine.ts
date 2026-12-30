@@ -35,8 +35,18 @@ import { MOST, pack } from './recolour.ts';
 import { splitOf, splitReach, SPLITS } from './split.ts';
 import { streakOf } from './streak.ts';
 import { AMONG, APART, rimOf, turnOf } from './solarise.ts';
+import {
+    dayOn,
+    drawDate,
+    FACES,
+    placeOf,
+    tallFor,
+    wordsOf,
+    type Drawn,
+} from './stamp.ts';
 import { ORIGINAL, ownLight, styleOf } from './styles.ts';
 import { keptOf } from './subject.ts';
+import type { Day } from './taken.ts';
 
 /** the part of the framed picture on show */
 export interface View {
@@ -64,6 +74,8 @@ export interface Subject {
     /** drawn in place of both while it's there, and changes all the time */
     live: HTMLCanvasElement | null;
     levels: Levels;
+    /** when it was taken, for its date stamp */
+    day?: Day | null;
 }
 
 export interface Engine {
@@ -105,6 +117,7 @@ void main() {
 }`;
 
 const KINDS = { film: 1, speckle: 2, dither: 3 } as const;
+const WAYS = { light: 1, ink: 2, video: 3 } as const;
 
 /** the glow's near and far parts, in thousandths of the picture's long side */
 const GLOW = [5, 20] as const;
@@ -136,6 +149,7 @@ const UNITS = [
     'uVeil',
     'uHeld',
     'uLights',
+    'uStamp',
 ];
 /** how often to see whether a shader is built, in ms */
 const LOOK_AGAIN = 50;
@@ -257,6 +271,8 @@ export function buildEngine(
     let relief: { texture: WebGLTexture; image: Subject['full'] | null };
     let veil: typeof relief;
     let hasGrain = false;
+    /** the date as it was last written */
+    let date: { texture: WebGLTexture; as: string; drawn: Drawn | null };
     /** the photo with its colours done, for the effects that move it */
     let heldColours: {
         texture: WebGLTexture;
@@ -382,6 +398,7 @@ export function buildEngine(
         heldFilm = null;
         relief = { texture: gl.createTexture(), image: null };
         veil = { texture: gl.createTexture(), image: null };
+        date = { texture: gl.createTexture(), as: '', drawn: null };
         heldColours = {
             texture: gl.createTexture(),
             target: gl.createFramebuffer(),
@@ -413,6 +430,7 @@ export function buildEngine(
             heldColours.texture,
             lights.texture,
             lights.plain.texture,
+            date.texture,
         ]) {
             flat(0, texture);
             for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
@@ -421,6 +439,69 @@ export function buildEngine(
         }
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         sowGrain();
+    }
+
+    /** the date in the picture's corner, or on its border */
+    function holdDate(
+        subject: Subject,
+        frame: Frame,
+        view: View,
+        shows: boolean,
+        printing: boolean,
+    ): void {
+        const { stamp } = frame;
+        const day = shows ? dayOn(stamp, subject.day ?? null) : null;
+        // a crop's drag hides the border, and the date on it
+        const hidden = view.bare && !!FACES[stamp.face].card;
+        gl.uniform1i(
+            place('uStampAs'),
+            day && !hidden ? WAYS[FACES[stamp.face].as] : 0,
+        );
+        if (!day || hidden) return;
+        const words = wordsOf(stamp.face, stamp.order, day);
+        const picture = framed(subject, frame);
+        const mat = matOf(
+            picture,
+            view.bare ? BARE : frame.border,
+            frame.pages,
+        );
+        const at = placeOf(stamp, words, picture, mat);
+        const as = `${stamp.face} ${words}`;
+        const tall = tallFor(at.height / view.scale, printing);
+        flat(UNITS.indexOf('uStamp'), date.texture);
+        if (date.as !== as || !date.drawn || date.drawn.tall < tall) {
+            date.drawn = drawDate(stamp.face, words, tall);
+            date.as = as;
+            gl.texImage2D(
+                gl.TEXTURE_2D,
+                0,
+                gl.RG8,
+                date.drawn.width,
+                date.drawn.height,
+                0,
+                gl.RG,
+                gl.UNSIGNED_BYTE,
+                date.drawn.data,
+            );
+            gl.generateMipmap(gl.TEXTURE_2D);
+            gl.texParameteri(
+                gl.TEXTURE_2D,
+                gl.TEXTURE_MIN_FILTER,
+                gl.LINEAR_MIPMAP_LINEAR,
+            );
+        }
+        const { drawn } = date;
+        const each = at.height / drawn.tall;
+        const { colour, halo = [0, 0] } = FACES[stamp.face];
+        gl.uniform4f(
+            place('uStampAt'),
+            at.left - drawn.pad * each,
+            at.top - drawn.pad * each,
+            drawn.width * each,
+            drawn.height * each,
+        );
+        gl.uniform3f(place('uStampInk'), ...colour);
+        gl.uniform2f(place('uStampHalo'), 1 + halo[0], halo[1] * 1.6);
     }
 
     function sowGrain(): void {
@@ -840,6 +921,7 @@ export function buildEngine(
             mat.top + mat.height,
         );
         gl.uniform3f(place('uMatInk'), ...inkOf(border));
+        holdDate(subject, frame, view, look !== null && !only, !up);
         // the smaller copy will do until we need more detail than it has
         const bend = bendOf(frame.tip, subject);
         const which =

@@ -22,6 +22,7 @@ import {
     type Size,
 } from './frame.ts';
 import type { Look, Oval } from './look.ts';
+import type { Place } from './stamp.ts';
 import {
     dragged,
     fadeOf,
@@ -71,6 +72,8 @@ export interface Stage {
     outline(look: Look | null): void;
     /** marks a look's diopter: a point on its edge, and a handle that turns it; null for no marks */
     halve(look: Look | null): void;
+    /** where the date is in the picture, to be dragged to another corner; null when it can't be */
+    date(at: Place | null): void;
     /** makes room for the original in the way it's compared; null when it isn't */
     setComparing(way: CompareWay | null): void;
     /** where the original is drawn, when it's on show along with the edits */
@@ -93,6 +96,8 @@ export interface StageHears {
     subject(part: Partial<Look>, done: boolean): void;
     /** an ellipse is drawn, or given up */
     drawn(): void;
+    /** the date was dragged towards a corner, each 0 or 1; null when it was given up */
+    dated(side: Point | null, done: boolean): void;
     /** a spot of the photo was dragged this far up, in css pixels; null when it was given up */
     grabbed(spot: Spot, up: number | null, done: boolean): void;
     /** a trichrome's shot was dragged this far, in photo pixels; null when it was given up */
@@ -109,6 +114,7 @@ type Drag =
     | { kind: 'shot'; x: number; y: number }
     | { kind: 'draw'; x: number; y: number; was: Oval | null }
     | { kind: 'grab'; x: number; y: number; spot: Spot }
+    | { kind: 'date'; x: number; y: number }
     | {
           kind: 'subject';
           x: number;
@@ -255,6 +261,8 @@ export function buildStage(hears: StageHears): Stage {
     let marked: Look | null = null;
     /** the look whose diopter is marked */
     let halved: Look | null = null;
+    /** where the date is, while it can be dragged */
+    let date: Place | null = null;
     /** null while the whole picture is fitted */
     let zoom: number | null = null;
     let fitted = 1;
@@ -663,6 +671,27 @@ export function buildStage(hears: StageHears): Stage {
         );
     }
 
+    /** whether the date is under a point on the page */
+    function onDate(x: number, y: number): boolean {
+        if (!date || borrowed || framing || zooming() || grabbing())
+            return false;
+        const at = under(x, y);
+        const near = HOLD * sharpness() * view.scale;
+        return (
+            at.x > date.left - near &&
+            at.y > date.top - near &&
+            at.x < date.left + date.width + near &&
+            at.y < date.top + date.height + near
+        );
+    }
+
+    /** the corner of the picture nearest a point on the page */
+    function cornerAt(x: number, y: number): Point {
+        const at = under(x, y);
+        const { width, height } = framed(size, frame);
+        return { x: at.x > width / 2 ? 1 : 0, y: at.y > height / 2 ? 1 : 0 };
+    }
+
     /** keeps a point inside the picture */
     function withinPicture({ x, y }: Point): Point {
         const { width, height } = framed(size, frame);
@@ -801,6 +830,7 @@ export function buildStage(hears: StageHears): Stage {
             const spot = spotAt(x, y, HANDFUL);
             return spot && { kind: 'grab', x, y, spot };
         }
+        if (onDate(x, y)) return { kind: 'date', x, y };
         const grip = gripOf(x, y);
         if (grip && marked?.still) {
             const { still, feather } = marked;
@@ -834,11 +864,12 @@ export function buildStage(hears: StageHears): Stage {
                     : cursorOf(sideAt(x, y));
             before.style.cursor = framing ? finder.style.cursor : '';
             const mark = drawing ? null : markAt(x, y);
+            const dated = !mark && onDate(x, y);
             node.style.cursor = mark ? 'grab' : '';
             canvas.style.cursor =
                 drawing && !borrowed
                     ? 'crosshair'
-                    : mark
+                    : mark || dated
                       ? 'grab'
                       : gripCursor(gripOf(x, y), x, y);
             return;
@@ -942,6 +973,9 @@ export function buildStage(hears: StageHears): Stage {
             case 'grab':
                 hears.grabbed(drag.spot, drag.y - y, false);
                 return;
+            case 'date':
+                hears.dated(cornerAt(x, y), false);
+                return;
             case 'point':
                 putPoint(
                     {
@@ -1041,6 +1075,9 @@ export function buildStage(hears: StageHears): Stage {
             case 'grab':
                 if (moved)
                     hears.grabbed(was.spot, dropped ? was.y - y : null, true);
+                return;
+            case 'date':
+                if (moved) hears.dated(dropped ? cornerAt(x, y) : null, true);
                 return;
             case 'point':
                 if (moved)
@@ -1234,6 +1271,9 @@ export function buildStage(hears: StageHears): Stage {
             halves.style.top = `${y}px`;
             halves.style.width = `${STEM}px`;
             halves.style.rotate = `${degrees(Math.atan2(dy, dx))}deg`;
+        },
+        date: (at) => {
+            date = at;
         },
         setComparing: (next) => {
             if (comparing === next) return;

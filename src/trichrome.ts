@@ -6,6 +6,7 @@ import { align, greyOf, STILL, type Grey, type Shift } from './align.ts';
 import { smaller } from './clarity.ts';
 import { el } from './dom.ts';
 import type { Mix, Size } from './frame.ts';
+import type { Day } from './taken.ts';
 
 /** the long side they're lined up at */
 const LONG = 2048;
@@ -22,6 +23,8 @@ export interface Photograph {
     /** null before any photo is opened */
     file: File | null;
     image: ImageBitmap | HTMLCanvasElement;
+    /** when it was taken, if it says */
+    day: Day | null;
     /** a RAW's full range, for when it isn't merged with others */
     deep?: Deep | null;
 }
@@ -116,7 +119,10 @@ export const inOrder = (files: File[]): File[] =>
     );
 
 /** gets a photo ready to merge, lined up with the first; throws a Mismatch when they aren't the same shape */
-export function readied({ file, image }: Photograph, first: Photograph): Shot {
+export function readied(
+    { file, day, image }: Photograph,
+    first: Photograph,
+): Shot {
     const shape = first.image.width / first.image.height;
     if (Math.abs(image.width / image.height / shape - 1) > 0.005)
         throw new Mismatch();
@@ -132,7 +138,7 @@ export function readied({ file, image }: Photograph, first: Photograph): Shot {
         if (under.width === grey.width && under.height === grey.height)
             shift = align(under, grey);
     }
-    return { file, image, small, light: middling(grey), shift };
+    return { file, day, image, small, light: middling(grey), shift };
 }
 
 /** each colour in use, with how its shot is drawn over the first */

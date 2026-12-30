@@ -6,6 +6,7 @@ import type { Border } from './border.ts';
 import { isLocked, type Frame } from './frame.ts';
 import { GRADE, readyIn, REGIONS } from './grade.ts';
 import { START, type Look, type Swatch } from './look.ts';
+import { FACES, MONTHS, type Stamp } from './stamp.ts';
 import { styleOf } from './styles.ts';
 
 /** everything done to a photo */
@@ -156,6 +157,18 @@ function describeBorder(was: Border, now: Border): string {
     return (now.aside ? sides.reverse() : sides).join(':');
 }
 
+/** null when nothing about the date itself changed */
+function describeStamp(was: Stamp, now: Stamp): string | null {
+    if (was.on !== now.on) return now.on ? 'on' : 'off';
+    if (was.face !== now.face) return FACES[now.face].name;
+    if (was.size !== now.size) return `size ${now.size}`;
+    if (was.order !== now.order) return 'order';
+    if (!same(was.side, now.side)) return 'moved';
+    if (same(was.day, now.day)) return null;
+    const { day } = now;
+    return day ? `${day.d} ${MONTHS[day.m - 1]} ${day.y}` : 'from photo';
+}
+
 function describe(before: Edit, after: Edit): [name: string, value: string] {
     const { frame: was } = before;
     const { frame: now } = after;
@@ -165,7 +178,12 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
     if (!same(was, now)) {
         // these go along with the perspective
         if (looks.some((key) => !PLACED.includes(key)))
-            return ['Start over', ''];
+            return [
+                same({ ...was, stamp: now.stamp, border: now.border }, now)
+                    ? 'Reset'
+                    : 'Start over',
+                '',
+            ];
         if (!same(was.mix, now.mix)) return ['Trichrome', ''];
         if (!same(was.tip, now.tip))
             return ['Perspective', isTipped(now.tip) ? '' : 'removed'];
@@ -175,6 +193,8 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
             return ['Turn', ['', 'right', 'half way', 'left'][quarters]!];
         }
         if (was.pages !== now.pages) return ['Pages', String(now.pages)];
+        const dated = describeStamp(was.stamp, now.stamp);
+        if (dated !== null) return ['Date', dated];
         if (!same(was.border, now.border))
             return ['Border', describeBorder(was.border, now.border)];
         if (was.tilt !== now.tilt) return ['Tilt', `${now.tilt}°`];

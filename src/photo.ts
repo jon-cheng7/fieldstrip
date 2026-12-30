@@ -6,6 +6,7 @@ import type { Mix } from './frame.ts';
 import { shown } from './light.ts';
 import { levelsOf, type Levels } from './preview.ts';
 import { flattened, type Deep } from './raw.ts';
+import { takenOn, type Day } from './taken.ts';
 import {
     inOrder,
     mixOnto,
@@ -33,6 +34,8 @@ export interface Photo {
     /** the shots it was merged from; null for an ordinary photo */
     mix: Mix | null;
     trim: Trim;
+    /** when it was taken; null when its file doesn't say */
+    day: Day | null;
     /** what to draw in its place while a shot is being moved */
     live: HTMLCanvasElement | null;
     /** the original's size in pixels */
@@ -97,6 +100,7 @@ export function photoOf(pool: Pool, mix: Mix | null): Photo {
         pool,
         mix,
         trim,
+        day: first.day,
         live: null,
         width: from.width,
         height: from.height,
@@ -126,7 +130,11 @@ export async function openPool(files: File[]): Promise<Pool> {
     const pool: Pool = { files: [], shots: [] };
     try {
         for (const file of files)
-            pool.files.push({ file, ...(await openFile(file)) });
+            pool.files.push({
+                file,
+                day: await takenOn(file),
+                ...(await openFile(file)),
+            });
         if (files.length > 1) ready(pool);
         return pool;
     } catch (error) {
@@ -138,7 +146,7 @@ export async function openPool(files: File[]): Promise<Pool> {
 /** adds one more to a pool, and says which it is; it throws as openPool() does, leaving the pool as it was */
 export async function addTo(pool: Pool, file: File): Promise<number> {
     const { image, deep } = await openFile(file);
-    pool.files.push({ file, image, deep });
+    pool.files.push({ file, day: await takenOn(file), image, deep });
     try {
         ready(pool);
         return pool.files.length - 1;
@@ -169,5 +177,8 @@ export function noPhoto(): Photo {
     const image = el('canvas');
     image.width = 3;
     image.height = 2;
-    return photoOf({ files: [{ file: null, image }], shots: [] }, null);
+    return photoOf(
+        { files: [{ file: null, day: null, image }], shots: [] },
+        null,
+    );
 }

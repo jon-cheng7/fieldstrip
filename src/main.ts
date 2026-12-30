@@ -52,6 +52,14 @@ import {
     type Photo,
 } from './photo.ts';
 import { buildSlots } from './slots.ts';
+import {
+    dayOn,
+    placeOf,
+    stamped,
+    UNDATED,
+    wordsOf,
+    type Place,
+} from './stamp.ts';
 import { paint } from './preview.ts';
 import { freshSwatch } from './recolour.ts';
 import { buildSave } from './save.ts';
@@ -112,12 +120,16 @@ let only: Swatch | null = null;
 let sunFrom = START.flareAt;
 /** and where the prism's clear spot was */
 let clearFrom = START.prismAt;
+/** the corner the date was in before it was dragged; null when it isn't being */
+let dateFrom: Frame['stamp']['side'] | null = null;
 /** the trichrome's colour whose shot is being moved */
 let inHand: number | null = null;
 /** the mix as it is part-way through a move */
 let mixing: Mix | null = null;
 /** the subject's ellipse is only marked while it is */
 let shutterOpen = false;
+/** the date can only be dragged while it is */
+let filmOpen = false;
 /** a photo is on show, so there's work to keep */
 let awake = false;
 /** what the photo on show is kept as; null until there is one */
@@ -151,12 +163,24 @@ const stage = buildStage({
         if (!done) panel.sync(look);
     },
     drawn: () => panel.drawn(),
+    dated: (side, done) => {
+        dateFrom ??= frame.stamp.side;
+        const to = side ?? dateFrom;
+        if (done) dateFrom = null;
+        const { x, y } = frame.stamp.side;
+        if (done || to.x !== x || to.y !== y)
+            reframe(stamped(frame, { side: to }), done);
+    },
     grabbed: (spot, up, done) => pull(spot, up, done),
     moved: (by, done) => {
         if (inHand !== null) shove(inHand, by, done);
     },
 });
-const engine = buildEngine(stage.canvas, () => redraw());
+const engine = buildEngine(stage.canvas, () => {
+    // the original may have been drawn before there was anything to draw it with
+    drawnBefore = [];
+    redraw();
+});
 const grower = new Worker(new URL('./grain.worker.ts', import.meta.url), {
     type: 'module',
 });
@@ -197,6 +221,7 @@ const camera = buildCamera(
         stage.setFraming(part === 'body');
         closeKey.disabled = part === 'body' || !awake;
         shutterOpen = part === 'shutter';
+        filmOpen = part === 'film';
         redraw();
     },
     (openness) => app.style.setProperty('--fs-open', openness.toFixed(4)),
@@ -257,9 +282,10 @@ const panel = buildPanel(
         bend: (on) => stage.setBending(on),
         unbend: () => reframe({ ...frame, tip: FLAT }, true),
         border: (part, done) =>
-            reframe({ ...frame, border: { ...frame.border, ...part } }, done),
+            reframe(bordered({ ...frame.border, ...part }), done),
         borderShape: (shape) =>
-            reframe({ ...frame, border: reshaped(frame.border, shape) }, true),
+            reframe(bordered(reshaped(frame.border, shape)), true),
+        stamp: (part, done) => reframe(stamped(frame, part), done),
         startOver: () => {
             land();
             look = { ...START };
@@ -563,6 +589,7 @@ function redraw(): void {
         const moves = look.streak || look.split;
         const marking = shutterOpen && !plain;
         stage.outline(marking && moves ? look : null);
+        stage.date(filmOpen && !plain ? dateNow() : null);
         stage.halve(marking && look.diopterOn ? look : null);
         // the view can change without the tones, as when the camera opens
         if (charted.look === look && charted.photo === photo) return;
@@ -650,6 +677,23 @@ function land(): void {
 /** the photo's small copies with its perspective put right */
 const straight = (): Photo => bent(photo, frame.tip);
 
+/** once the border is changed by hand it's no longer the date's */
+const bordered = (border: Frame['border']): Frame => ({
+    ...frame,
+    border,
+    stamp: { ...frame.stamp, lent: false },
+});
+
+/** where the date is in the picture; null when there's none */
+function dateNow(): Place | null {
+    const { stamp, border, pages } = frame;
+    const day = dayOn(stamp, photo.day);
+    if (!day) return null;
+    const picture = framed(photo, frame);
+    const words = wordsOf(stamp.face, stamp.order, day);
+    return placeOf(stamp, words, picture, matOf(picture, border, pages));
+}
+
 function reframe(next: Frame, done: boolean): void {
     land();
     if (next.tip !== frame.tip) {
@@ -686,14 +730,16 @@ function settle(called?: [name: string, value: string]): void {
     sync();
 }
 
+/** the frame as the thumbnails have it, without a border or a date */
+const plainly = (): Frame => ({ ...frame, border: BARE, stamp: UNDATED });
+
 function sync(): void {
     panel.sync(look);
     panel.frame(frame);
     slots.sync(frame.mix, photo.pool.shots);
     camera.sync(look);
     strip.sync(look);
-    // the thumbnails go without a border
-    strip.draw(straight(), look, { ...frame, border: BARE });
+    strip.draw(straight(), look, plainly());
     save.sync();
     syncHistory();
     if (awake && workId) keeping = keep(workId);
@@ -707,10 +753,7 @@ async function keep(id: string): Promise<void> {
             { id, files, steps: history.steps, at: history.at },
             {
                 name: photo.name,
-                picture: strip.picture(straight(), look, {
-                    ...frame,
-                    border: BARE,
-                }),
+                picture: strip.picture(straight(), look, plainly()),
                 print: frame.mix
                     ? null
                     : printOf(photo.thumb, photo.width / photo.height),

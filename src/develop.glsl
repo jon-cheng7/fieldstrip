@@ -40,6 +40,13 @@ uniform vec3 uBack;
 // the border's outer corners, in picture pixels, and its colour
 uniform vec4 uMat;
 uniform vec3 uMatInk;
+// the date: how much of it lands on each pixel, and its glow or shadow; 0 for none, 1 as light, 2 as ink, 3 as video.
+// then its drawing's corner and size in picture pixels, its colour, and how far its light spreads
+uniform sampler2D uStamp;
+uniform int uStampAs;
+uniform vec4 uStampAt;
+uniform vec3 uStampInk;
+uniform vec2 uStampHalo;
 // the corner of the picture we start from, and picture pixels to each of ours
 
 uniform vec2 uCorner;
@@ -880,6 +887,21 @@ float rimAt(vec2 lies) {
     return min(1.0, exp(-off * off) * smoothstep(0.05, 0.2, steep) * uRim.x);
 }
 
+// the date over whatever is there
+vec3 dated(vec3 c, vec2 at) {
+    if (uStampAs == 0) return c;
+    vec2 on = (at - uStampAt.xy) / uStampAt.zw;
+    if (any(lessThan(on, vec2(0.0))) || any(greaterThan(on, vec2(1.0)))) return c;
+    float lod = max(0.0, log2(uScale * float(textureSize(uStamp, 0).x) / uStampAt.z));
+    vec2 lands = textureLod(uStamp, on, lod).rg;
+    if (uStampAs == 1) {
+        vec3 light = uStampInk * lands.r * uStampHalo.x + uStampInk * uStampInk / uStampInk.r * lands.g * uStampHalo.y;
+        return 1.0 - (1.0 - c) * exp(-light);
+    }
+    if (uStampAs == 2) return c * (1.0 - lands.r * (1.0 - uStampInk));
+    return c * (1.0 - lands.g) * (1.0 - lands.r) + uStampInk * lands.r;
+}
+
 // a place in the photo with its light and colours done, and its tone last.
 vec4 tuned(vec3 c, vec2 lies, vec2 speck) {
     c = lightened(c, lies);
@@ -924,7 +946,7 @@ void main() {
         return;
     }
     if (!within && all(greaterThan(at, uMat.xy)) && all(lessThan(at, uMat.zw))) {
-        colour = vec4(uMatInk, 1.0);
+        colour = vec4(dated(uMatInk, at), 1.0);
         return;
     }
     if (any(lessThan(lies, vec2(-0.75))) || any(greaterThan(lies, uSize + 0.75))) {
@@ -1021,6 +1043,8 @@ void main() {
         vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2));
         c = pow(1.0 - (1.0 - lit) * exp(-lands * uLeakInk), vec3(1.0 / 2.2));
     }
+
+    c = dated(clamp(c, 0.0, 1.0), at);
 
     if (uKind == 1) {
         // one layer shared, and one for each colour; blue is the coarsest

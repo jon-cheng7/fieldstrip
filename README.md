@@ -88,6 +88,14 @@ Move off it, or turn to something else, and it folds up again but leaves the men
 
 Grain and Halation, in the Film menu, are grey until you tick them. Halation has a glow pad: a lamp in the dark. Drag round it for the glow's colour, and in or out for its size.
 
+**Date**, below them, stamps the day the photo was taken in its corner. It comes from the photo's own details; when there are none, a calendar opens to pick one from. Drag its big numbers up or down to get about quickly, or press a day. There are six looks:
+
+- **Quartz**, **Dots** and **Video:** a date camera's orange numbers, red ones made of dots, and a camcorder's white ones
+- **Margin** and **Ink:** a lab's small print, and a rubber stamp, on a white border
+- **Edge:** the writing along the edge of a film, on a black border
+
+The last three bring their border with them, and take it away again. While the Film menu is open, drag the date on the photo to move it to another corner. **Size** makes it smaller or larger, up to what fits the photo or the border. It lies under the grain, and the style thumbnails don't show it.
+
 - The glow starts as film's own: orange in colour, grey in black and white
 - **Match light source** gives every light a glow in its own colour instead. The pad goes grey, and only sets the size
 - **Strength** is how much it glows
@@ -206,6 +214,11 @@ pnpm dev
 - `src/tools.ts`: the tool bar, and the options beside each tool
 - `src/frame.ts`: the sums behind turning, flipping, tilting and cropping
 - `src/border.ts`: the border's size and colours
+- `src/stamp.ts`: the date stamp's looks, and where it goes
+- `src/letters.ts`: the letters it's written in, to edit by hand
+- `src/dater.ts`: its controls
+- `src/calendar.ts`: the calendar for picking a day
+- `src/taken.ts`: finds the day a photo was taken
 - `src/history.ts`: every change, in order, and its name
 - `src/save.ts`: the export panel
 - `src/recent.ts`: the Recent list

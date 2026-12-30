@@ -2,6 +2,7 @@
 
 import { FLAT, type Tip } from './bend.ts';
 import { BARE, type Border } from './border.ts';
+import { UNDATED, type Stamp } from './stamp.ts';
 
 /** width to height. Instagram's are 1:1, 4:5, 3:4 and 1.91:1 for posts, and 9:16 for stories and reels */
 export const RATIOS = [
@@ -58,6 +59,8 @@ export interface Frame {
     loose: Crop;
     /** goes round the crop */
     border: Border;
+    /** the date in its corner */
+    stamp: Stamp;
 }
 
 export interface Size {
@@ -92,6 +95,7 @@ export const WHOLE: Frame = {
     crop: { x: 0, y: 0, w: 1, h: 1 },
     loose: { x: 0, y: 0, w: 1, h: 1 },
     border: BARE,
+    stamp: UNDATED,
 };
 
 export const MOST_TILT = 20;
