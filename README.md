@@ -87,6 +87,14 @@ The controls live in a 3D camera that floats over the foot of the photo. Rest th
 
 Move off it, or turn to something else, and it folds up again but leaves the menu out. Pull the grip on the menu's edge, click it, or press Escape to put the menu away too.
 
+On phones the camera comes apart and turns into the menu, and its sliders are knobs:
+
+- **Turn a knob:** drag it up or down, or sideways. Near the edge of the screen it turns faster, so you never run out of room. Double-tap it to put it back
+- **A folded corner** on a knob means there's more behind it: tap it for the rest of that effect. Turning one up switches the effect on, and turning it right down switches it off
+- **The grip** sets the menu's height. Press it, or pull it right down, to fold the menu back into the camera
+
+**Auto** is at the top of the Lens menu there, and the tone chart is left out. Each menu's **Reset** is at the foot; scroll or pull the menu up to reach it.
+
 Grain and Halation, in the Film menu, are grey until you tick them. Halation has a glow pad: a lamp in the dark. Drag round it for the glow's colour, and in or out for its size.
 
 - The glow starts as film's own: orange in colour, grey in black and white
@@ -236,7 +244,8 @@ pnpm dev
 - `src/finish.ts`: each finish: its camera, and the colours of that and the page
 - `src/raster.ts`: draws the camera in dithered pixels
 - `src/panel.ts`: the tone chart and the menu for each camera part
-- `src/grip.ts`: the grip that pulls the menu shut
+- `src/pages.ts`: the menus on phones: a front page, and a page behind each knob or key with more to it
+- `src/grip.ts`: the grip that pulls the menu shut, and sets its height on phones
 - `src/look.ts`: every setting, and where each one starts
 - `src/solarise.ts`: Solarise's tones, and where its outlines glow
 - `src/burn.ts`: Burn's two lists of colours, to edit by hand, and what decides between them
@@ -265,6 +274,7 @@ pnpm dev
 - `src/grade.ts`: tints the shadows, midtones and highlights
 - `src/grader.ts`: the grading pad, and its sliders
 - `src/slider.ts`: one slider
+- `src/knob.ts`: one knob, for phones
 - `src/films.ts`: looks colours up in the films' tables, in `src/films/`
 - `src/light.ts`: exposure, white balance, contrast, saturation and midtones, for the thumbnails; it matches the shader
 - `src/clarity.ts`: finds the shapes in a photo, for Clarity and the oil film

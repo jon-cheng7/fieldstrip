@@ -1,6 +1,7 @@
-// One slider, with its name and its number
+// One slider, with its name and its number; on phones it's a knob
 
 import { button, el } from './dom.ts';
+import { buildKnob } from './knob.ts';
 import { onDouble } from './touch.ts';
 
 export interface Slider {
@@ -39,11 +40,29 @@ export function buildSlider(
     range.max = '100';
     range.setAttribute('aria-label', name);
     const value = buildValue(name, String(start), () => move(start, true));
-    const node = el('label', 'fs-row', el('span', '', name), range, value.node);
+    const knob = buildKnob(name, low, {
+        now: () => range.valueAsNumber,
+        turn: (value, done) => {
+            show(value);
+            move(value, done);
+        },
+        twice: () => move(start, true),
+    });
+    const node = el(
+        'label',
+        'fs-row',
+        el('span', '', name),
+        range,
+        value.node,
+        knob.node,
+    );
     const show = (now: number): void => {
         const at = (v: number): number => ((v - low) / (100 - low)) * 100;
         range.value = String(now);
-        value.show(low < 0 && now > 0 ? `+${now}` : String(now));
+        const text = low < 0 && now > 0 ? `+${now}` : String(now);
+        value.show(text);
+        knob.show(now, text);
+        node.classList.toggle('fs-lit', now !== start);
         range.style.setProperty('--fs-from', `${at(Math.min(0, now))}%`);
         range.style.setProperty('--fs-to', `${at(Math.max(0, now))}%`);
     };

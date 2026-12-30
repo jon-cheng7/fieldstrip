@@ -1,7 +1,8 @@
 // The camera, at the foot of the photo. It comes apart when you point at it, and each part opens a menu; it folds
-// up whenever you turn to something else, and the menu stays
+// up whenever you turn to something else, and the menu stays. On phones it turns into the menu instead
 
 import { button, el, pen } from './dom.ts';
+import { narrow } from './knob.ts';
 import { FINISHES, type FinishName } from './finish.ts';
 import type { Look } from './look.ts';
 import { BANDS, ORDER, type PartName, type Vec } from './model.ts';
@@ -11,6 +12,10 @@ import { drawCamera, type Drawn } from './raster.ts';
 /** css pixels to each of the camera's own */
 const CHUNK = 2;
 const OPENING = 550;
+/** on phones it comes apart and then becomes the menu, each in this long */
+const STAGE = 420;
+/** how much bigger the menu's icons start, to match the camera's parts */
+const GROWN = 2;
 /** how long the pointer rests on the folded camera, or is gone from the open one, before it moves, in ms */
 const RESTS = 60;
 const LEAVES = 200;
@@ -77,7 +82,7 @@ export function buildCamera(
         // swaps the menu and leaves the camera folded
         const key = button('', () => pick(part), 'fs-part');
         key.append(picture, text);
-        return { part, node: key, ctx: pen(picture) };
+        return { part, node: key, picture, ctx: pen(picture) };
     });
     const iconRow = el('div', 'fs-parts', ...icons.map((i) => i.node));
     iconRow.setAttribute('role', 'group');
@@ -121,13 +126,18 @@ export function buildCamera(
         const gone = Math.max(0, Math.min(50, now - last));
         last = now;
         const before = opened;
-        const goal = pulled ? opened : open ? 1 : 0;
-        const stride = calm.matches ? 1 : gone / OPENING;
+        const phone = narrow.matches;
+        const ready = !phone || apart === 1;
+        const goal = pulled ? opened : open && ready ? 1 : 0;
+        const stride = calm.matches ? 1 : gone / (phone ? STAGE : OPENING);
         opened = clamp(goal, opened - stride, opened + stride);
-        const spread = minded ? 1 : 0;
+        const spread = (phone ? open || opened > 0 : minded) ? 1 : 0;
         const beforeApart = apart;
         apart = clamp(spread, apart - stride, apart + stride);
-        let moving = opened !== goal || apart !== spread;
+        let moving =
+            opened !== goal ||
+            apart !== spread ||
+            (phone && !pulled && open !== opened > 0);
 
         const settle = calm.matches ? 1 : 1 - Math.exp(-gone / 70);
         const near = (from: number, to: number): number => {
@@ -150,11 +160,40 @@ export function buildCamera(
         }
         if (apart !== beforeApart)
             node.style.setProperty('--fs-apart', ease(apart).toFixed(4));
+        if (opened !== before || apart !== beforeApart) land();
         draw();
         if (moving) due = requestAnimationFrame(frame);
     }
 
+    /** on phones, the camera's parts shrink into the menu's icons as it rises */
+    function land(): void {
+        const phone = narrow.matches;
+        const up = phone ? ease(opened) : 1;
+        // the icons take over from the camera as they set off
+        const swap = phone ? clamp(up * 6, 0, 1) : 0;
+        node.style.opacity = swap ? String(1 - swap) : '';
+        opener.inert = minded || (phone && (open || opened > 0));
+        const flying = up > 0 && up < 1;
+        iconRow.classList.toggle('fs-flying', flying);
+        iconRow.style.setProperty('--fs-up', flying ? up.toFixed(3) : '1');
+        const away = canvas.offsetHeight / 2;
+        for (const { part, node: key, picture } of icons) {
+            const pin = drawn?.pins.get(part);
+            if (!flying || !pin) {
+                picture.style.transform = '';
+                picture.style.opacity = '';
+                continue;
+            }
+            const x = pin[0] * CHUNK - key.offsetLeft - key.offsetWidth / 2;
+            const y = -away - picture.offsetTop - picture.offsetHeight / 2;
+            const size = mix(GROWN, 1, up);
+            picture.style.transform = `translate(${x * (1 - up)}px, ${y * (1 - up)}px) scale(${size})`;
+            picture.style.opacity = String(swap);
+        }
+    }
+
     function draw(): void {
+        if (node.style.opacity === '0') return;
         const width = Math.floor(canvas.clientWidth / CHUNK);
         const height = Math.floor(canvas.clientHeight / CHUNK);
         if (!width || !height) return;
@@ -166,10 +205,9 @@ export function buildCamera(
             wide: opener.offsetWidth / CHUNK,
             high: opener.offsetHeight / CHUNK,
         };
-        // room for the labels: above the camera, or below it on phones
-        const below = tagRow.offsetHeight < canvas.offsetHeight;
-        const head = below ? 8 : 26;
-        const foot = below ? 20 : 6;
+        // room for the labels above it, which phones do without
+        const head = narrow.matches ? 8 : 26;
+        const foot = narrow.matches ? 8 : 6;
         drawn = drawCamera(
             width,
             height,
@@ -248,7 +286,8 @@ export function buildCamera(
         const opening = !minded;
         const focused = opener.matches(':focus-visible');
         clearTimeout(waiting);
-        open = minded = true;
+        open = true;
+        minded = !narrow.matches;
         slipped = false;
         pick(part);
         if (opening && focused)
@@ -273,7 +312,8 @@ export function buildCamera(
     /** comes apart for you, or folds away and leaves its menu */
     function mind(on: boolean): void {
         clearTimeout(waiting);
-        if (minded === on) return;
+        // on phones it only comes apart on its way to being the menu
+        if (minded === on || (on && narrow.matches)) return;
         minded = on;
         show();
         wake();
@@ -286,7 +326,7 @@ export function buildCamera(
 
     function show(): void {
         node.classList.toggle('fs-open', minded);
-        opener.inert = minded;
+        land();
         opener.setAttribute('aria-expanded', String(minded));
         tagRow.inert = !minded;
         for (const tag of [...tags, ...icons])
@@ -387,6 +427,11 @@ export function buildCamera(
         if (!due) draw();
     }).observe(node);
     show();
+    narrow.addEventListener('change', () => {
+        minded = open && !narrow.matches;
+        show();
+        wake();
+    });
 
     return {
         node,
@@ -396,6 +441,8 @@ export function buildCamera(
             pulled = true;
             opened = uneased(openness);
             onMove(openness);
+            land();
+            wake();
         },
         letGo: (shut) => {
             pulled = false;

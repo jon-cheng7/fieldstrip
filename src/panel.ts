@@ -22,6 +22,8 @@ import {
     type Ratio,
     type Shape,
 } from './frame.ts';
+import { narrow } from './knob.ts';
+import { buildPages, onPage } from './pages.ts';
 import { icon, type IconName } from './icons.ts';
 import { keyRow } from './keys.ts';
 import { buildLeaker } from './leaker.ts';
@@ -105,6 +107,12 @@ const heading = (name: string): Control => ({
     sync: () => {},
 });
 
+/** puts a control on one of the phone's pages */
+function paged(page: string, control: Control): Control {
+    onPage(page, control.node);
+    return control;
+}
+
 function choice<
     K extends 'grain' | 'format' | 'flareKind' | 'splitKind' | 'prismKind',
 >(name: string, key: K, options: [Look[K], string][], change: Change): Control {
@@ -144,6 +152,7 @@ function effect(
         body,
     );
     node.dataset.effect = key;
+    onPage(key, node);
     return {
         node,
         sync: (look) => {
@@ -194,6 +203,12 @@ function fileName(name: string): HTMLElement {
     node.title = name;
     return node;
 }
+
+/** the menu's least height on phones, in css pixels: its icons and a row under them */
+const LEAST = 126;
+/** the most of the screen it can be pulled to, and the most it takes by itself */
+const MOST = 0.75;
+const FIRST = 0.55;
 
 /** the tint Solarise starts from */
 const COPPER = '#d0804a';
@@ -410,7 +425,7 @@ export function buildPanel(
             {
                 node: el(
                     'div',
-                    'fs-title-row',
+                    'fs-title-row fs-balance',
                     el('h3', 'fs-sub', 'Colour'),
                     balance,
                 ),
@@ -420,26 +435,29 @@ export function buildPanel(
             slider('Tint', 'tint', -100, change),
             slider('Saturation', 'saturation', -100, change),
             heading('Colour grading'),
-            buildGrader(change, glide),
-            buildSwatches(skin, dropper, change, only),
+            paged('grading', buildGrader(change, glide)),
+            paged('colours', buildSwatches(skin, dropper, change, only)),
         ],
         shutter: [
             heading('Long exposure'),
-            buildShaker(change),
+            paged('long', buildShaker(change)),
             heading('Colour split'),
-            choice(
-                'Kind of split',
-                'splitKind',
-                [
-                    ['shift', 'Shift'],
-                    ['twist', 'Twist'],
-                    ['warp', 'Warp'],
-                ],
-                change,
+            paged(
+                'split',
+                choice(
+                    'Kind of split',
+                    'splitKind',
+                    [
+                        ['shift', 'Shift'],
+                        ['twist', 'Twist'],
+                        ['warp', 'Warp'],
+                    ],
+                    change,
+                ),
             ),
-            buildSplitter(change),
+            paged('split', buildSplitter(change)),
             {
-                node: subject,
+                node: onPage('long split', subject),
                 sync: (look) => {
                     subject.disabled = !look.streak && !look.split;
                     if (subject.disabled) setDrawing(false);
@@ -563,6 +581,88 @@ export function buildPanel(
         ', ',
         link('CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/'),
     );
+    const refit = (): void => {
+        inner.scrollTop = 0;
+        fit();
+    };
+    const pages = {
+        lens: buildPages(
+            [],
+            [
+                ['grading', 'Grading'],
+                ['colours', 'Colours'],
+            ],
+            change,
+            refit,
+        ),
+        shutter: buildPages(
+            [
+                { page: 'long', name: 'Long', dial: 'streak' },
+                { page: 'split', name: 'Split', dial: 'split' },
+                {
+                    page: 'flareOn',
+                    name: 'Flare',
+                    dial: 'flare',
+                    on: 'flareOn',
+                },
+                { page: 'oilOn', name: 'Oil film', dial: 'oil', on: 'oilOn' },
+                {
+                    page: 'prismOn',
+                    name: 'Prism',
+                    dial: 'prismFringe',
+                    on: 'prismOn',
+                },
+                {
+                    page: 'diopterOn',
+                    name: 'Diopter',
+                    dial: 'diopter',
+                    on: 'diopterOn',
+                },
+                { page: 'ribsOn', name: 'Ribbed', dial: 'ribs', on: 'ribsOn' },
+                { page: 'leakOn', name: 'Leak', dial: 'leak', on: 'leakOn' },
+                {
+                    page: 'vignetteOn',
+                    name: 'Vignette',
+                    dial: 'vignette',
+                    on: 'vignetteOn',
+                },
+            ],
+            [],
+            change,
+            refit,
+        ),
+        film: buildPages(
+            [
+                {
+                    page: 'grainOn',
+                    name: 'Grain',
+                    dial: 'amount',
+                    on: 'grainOn',
+                },
+                {
+                    page: 'halationOn',
+                    name: 'Halation',
+                    dial: 'halation',
+                    on: 'halationOn',
+                },
+            ],
+            [['date', 'Date']],
+            change,
+            refit,
+        ),
+        body: buildPages(
+            [],
+            [
+                ['crop', 'Crop'],
+                ['level', 'Level'],
+                ['border', 'Border'],
+                ['trichrome', 'Trichrome'],
+                ['finish', 'Finish'],
+            ],
+            change,
+            refit,
+        ),
+    };
     const facts = el('dl', 'fs-facts');
     const ratios = RATIOS.map((ratio): [Ratio, string] => [ratio, ratio]);
     const shape = keyRow<Shape>(
@@ -725,6 +825,7 @@ export function buildPanel(
                 ...GRADE,
             ],
             change,
+            pages.lens.node,
             ...nodes('lens'),
         ),
         shutter: section(
@@ -776,6 +877,7 @@ export function buildPanel(
                 'leakShape',
             ],
             change,
+            pages.shutter.node,
             ...nodes('shutter'),
         ),
         film: section(
@@ -799,29 +901,54 @@ export function buildPanel(
                 handling.stamp(UNDATED, false);
                 change(part, done);
             },
+            pages.film.node,
             ...nodes('film'),
-            dater.node,
+            onPage('date', dater.node),
         ),
         body: section(
             'Body',
             [],
             change,
-            el('div', 'fs-title-row', el('h3', 'fs-sub', 'Crop'), lockKey),
-            shape.node,
-            pairedRow,
-            el('div', 'fs-title-row', el('h3', 'fs-sub', 'Level'), levelKey),
-            el('label', 'fs-row', el('span', '', 'Tilt'), tilt, tiltValue.node),
-            el('h3', 'fs-sub', 'Perspective'),
-            el('div', 'fs-pair', bendKey, unbend),
+            pages.body.node,
+            onPage(
+                'crop',
+                el('div', 'fs-title-row', el('h3', 'fs-sub', 'Crop'), lockKey),
+            ),
+            onPage('crop', shape.node),
+            onPage('crop', pairedRow),
+            onPage(
+                'level',
+                el(
+                    'div',
+                    'fs-title-row',
+                    el('h3', 'fs-sub', 'Level'),
+                    levelKey,
+                ),
+            ),
+            onPage(
+                'level',
+                el(
+                    'label',
+                    'fs-row fs-tilt',
+                    el('span', '', 'Tilt'),
+                    tilt,
+                    tiltValue.node,
+                ),
+            ),
+            onPage('level', el('h3', 'fs-sub', 'Perspective')),
+            onPage('level', el('div', 'fs-pair', bendKey, unbend)),
             el('h3', 'fs-sub', 'Turn and flip'),
             moves,
-            el('label', 'fs-sub fs-switch', 'Border', bordered),
-            borderBody,
+            onPage(
+                'border',
+                el('label', 'fs-sub fs-switch', 'Border', bordered),
+            ),
+            onPage('border', borderBody),
             el('h3', 'fs-sub', 'Trichrome'),
-            slots.node,
+            onPage('trichrome', slots.node),
             facts,
             el('h3', 'fs-sub', 'Finish'),
-            finish.node,
+            onPage('finish', finish.node),
         ),
     };
 
@@ -831,24 +958,80 @@ export function buildPanel(
         button('Start over', handling.startOver, 'fs-btn fs-over'),
     );
 
+    const tones = el('div', 'fs-tones', canvas);
     const inner = el(
         'div',
         'fs-inner',
         parts,
-        el('div', 'fs-tones', canvas, auto),
+        tones,
         el('div', 'fs-menus', ...Object.values(menus)),
     );
-    const node = el('aside', 'fs-panel', buildGrip(inner, pull), inner);
+    /** a knob's name and number while it turns, over the photo */
+    const readout = el('p', 'fs-readout');
+    readout.setAttribute('aria-hidden', 'true');
+    inner.addEventListener('fs-read', (e) => {
+        readout.textContent = (e as CustomEvent<string>).detail;
+    });
+
+    // on phones the menu's as tall as what's in it, until it's pulled
+    let part: PartName | null = null;
+    let tall = LEAST;
+    let pulled: number | null = null;
+    let before: number | null = null;
+    const setHeight = (to: number): number => {
+        tall = Math.round(Math.min(innerHeight * MOST, Math.max(LEAST, to)));
+        node.style.setProperty('--fs-menu', `${tall}px`);
+        return tall;
+    };
+    function fit(): void {
+        if (!part || !narrow.matches) return;
+        const menu = menus[part];
+        // Reset, or the photo's details, are just below: a scroll or a pull away
+        const below = [facts, menu.firstElementChild!]
+            .filter((node) => menu.contains(node))
+            .find((node) => node.getClientRects().length);
+        const foot = below
+            ? below.getBoundingClientRect().top
+            : menu.getBoundingClientRect().bottom;
+        const needs =
+            foot - inner.getBoundingClientRect().top + inner.scrollTop;
+        setHeight(pulled ?? Math.min(needs, innerHeight * FIRST));
+    }
+    const grip = buildGrip(inner, pull, {
+        now: () => {
+            before = pulled;
+            return tall;
+        },
+        set: (to) => (pulled = setHeight(to)),
+        restore: () => (pulled = before),
+    });
+    const node = el('aside', 'fs-panel', grip, readout, inner);
     node.setAttribute('aria-label', 'Controls');
+
+    // Auto has the chart's company on a desktop, and the front of Lens on a phone
+    const seat = (): void => {
+        if (narrow.matches)
+            pages.lens.node.querySelector('.fs-doors')!.prepend(auto);
+        else tones.append(auto);
+        fit();
+    };
+    narrow.addEventListener('change', seat);
+    window.addEventListener('resize', fit);
+    // a page grows as things are switched on or picked
+    const grows = new ResizeObserver(fit);
+    for (const menu of Object.values(menus)) grows.observe(menu);
+    seat();
 
     return {
         node,
         sync: (look) => {
             for (const c of Object.values(controls).flat()) c.sync(look);
+            for (const page of Object.values(pages)) page.sync(look);
             styleBody.disabled = styleOf(look.style) === ORIGINAL;
             for (const c of filmOnly) c.node.hidden = look.grain !== 'film';
         },
-        hold: (part) => {
+        hold: (next) => {
+            part = next;
             node.inert = !part;
             if (part !== 'body') {
                 setLevelling(false);
@@ -859,6 +1042,8 @@ export function buildPanel(
             if (!part) return;
             for (const [name, menu] of Object.entries(menus))
                 menu.hidden = name !== part;
+            if (part !== 'filter') pages[part].front();
+            else refit();
         },
         frame: (frame) => {
             shape.press(frame.shape);

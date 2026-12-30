@@ -1308,8 +1308,9 @@ body {
     background-color: var(--fs-accent);
 }
 
-.fs-body > .fs-sub:first-child,
-.fs-body > :first-child > .fs-switch {
+.fs-body > .fs-fronts + .fs-sub,
+.fs-body > .fs-fronts + .fs-title-row,
+.fs-body > .fs-fronts + div > .fs-switch {
     margin-top: 0;
 }
 
@@ -1374,10 +1375,6 @@ body {
     align-items: center;
     gap: 6px;
     margin: 12px 0 4px;
-}
-
-.fs-body > .fs-title-row:first-child {
-    margin-top: 0;
 }
 
 .fs-title-row .fs-sub {
@@ -1860,6 +1857,13 @@ body {
     height: 27px;
 }
 
+/* only phones have them */
+.fs-knob,
+.fs-fronts,
+.fs-readout:empty {
+    display: none;
+}
+
 .fs-value {
     justify-self: end;
     min-width: 38px;
@@ -1984,7 +1988,7 @@ body {
         --fs-tall: 168px;
         grid-template:
             48px minmax(0, 1fr)
-            calc(38dvh * var(--fs-open)) / minmax(0, 1fr);
+            calc(var(--fs-menu, 250px) * var(--fs-open)) / minmax(0, 1fr);
         grid-template-areas: 'bar' 'stage' 'panel';
     }
 
@@ -2009,20 +2013,16 @@ body {
         cursor: ns-resize;
     }
 
-    /* too short to hold the chart still, so it all scrolls */
     .fs-inner {
         display: block;
         width: 100%;
-        height: 38dvh;
+        height: var(--fs-menu, 250px);
         overflow: hidden auto;
+        scrollbar-width: none;
     }
 
-    .fs-head {
-        scrollbar-gutter: auto;
-    }
-
-    .fs-body {
-        overflow: visible;
+    .fs-inner::-webkit-scrollbar {
+        display: none;
     }
 
     .fs-parts {
@@ -2031,23 +2031,321 @@ body {
         top: 0;
     }
 
-    /* too narrow for pointers, so the labels become a row of tabs */
-    .fs-tags {
-        display: flex;
+    .fs-part {
+        gap: 3px;
+        padding: 4px 0 5px;
+        color: color-mix(
+            in srgb,
+            var(--fs-bar-text) calc(var(--fs-up, 1) * 200% - 100%),
+            transparent
+        );
+    }
+
+    .fs-part[aria-pressed='true'] {
+        color: var(--fs-on-accent);
+    }
+
+    .fs-part canvas {
+        width: 37px;
         height: 32px;
     }
 
-    .fs-tag {
-        position: static;
-        flex: 1;
-        height: 32px;
+    /* the icons come in from the camera, above the menu */
+    .fs-panel:has(.fs-flying) {
+        z-index: 2;
+    }
+
+    .fs-inner:has(.fs-flying) {
+        overflow: visible;
+    }
+
+    .fs-tags,
+    .fs-tones {
+        display: none;
+    }
+
+    .fs-readout:not(:empty) {
+        position: absolute;
+        bottom: calc(100% + 34px);
+        left: 50%;
+        padding: 7px 12px 8px;
+        translate: -50%;
+        background: var(--fs-accent);
+        clip-path: var(--fs-notch);
+        color: var(--fs-on-accent);
+        font: 400 22px/1 var(--fs-pixel);
+        white-space: nowrap;
+        pointer-events: none;
+    }
+
+    /* its heading and Reset go last, out of the way */
+    .fs-section {
+        height: auto;
+    }
+
+    .fs-head {
+        order: 1;
+        padding-inline: 24px;
+        scrollbar-gutter: auto;
+    }
+
+    .fs-over,
+    .fs-credit {
+        order: 2;
+        margin-inline: 24px;
+        padding-inline: 12px;
+    }
+
+    .fs-credit {
+        padding-inline: 0;
+    }
+
+    .fs-section:has(.fs-inside) > :not(.fs-body) {
+        display: none;
+    }
+
+    /* the sides are left clear: a swipe there is the phone's own */
+    .fs-body {
+        overflow: visible;
+        padding: 6px 24px;
+        scrollbar-gutter: auto;
+    }
+
+    .fs-body,
+    .fs-fronts,
+    .fs-set,
+    .fs-body div:has(> .fs-row) {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        align-items: center;
+    }
+
+    .fs-body > *,
+    .fs-fronts > *,
+    .fs-set > *,
+    .fs-body div:has(> .fs-row) > * {
+        grid-column: 1 / -1;
+    }
+
+    /* their knobs carry on along the same row */
+    .fs-set > .fs-set,
+    .fs-body div:has(> .fs-row) > .fs-set {
+        display: contents;
+    }
+
+    .fs-set > .fs-set:disabled > .fs-row,
+    .fs-body div:has(> .fs-row) > .fs-set:disabled > .fs-row {
+        opacity: 0.4;
+    }
+
+    /* the front page, and the page that's open */
+    .fs-body > .fs-sub:not(.fs-at),
+    .fs-body > [data-page]:not(.fs-at),
+    .fs-inside > :not(.fs-at, .fs-fronts),
+    .fs-inside > .fs-fronts > :not(.fs-back-key),
+    .fs-body:not(.fs-inside) .fs-back-key {
+        display: none;
+    }
+
+    .fs-body {
+        position: relative;
+    }
+
+    .fs-back-key {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 44px;
         padding: 0;
-        translate: none;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: 400 16.5px/1 var(--fs-pixel);
+        cursor: pointer;
+    }
+
+    .fs-back-key i {
+        font-size: 22px;
+        font-style: normal;
+    }
+
+    /* a page's switch, or its keys, sit across from its name */
+    .fs-inside > .fs-switch,
+    .fs-inside > .fs-title-row,
+    .fs-inside > div > .fs-switch:first-child,
+    .fs-inside > div > .fs-title-row:first-child {
+        position: absolute;
+        top: 6px;
+        right: 24px;
+        height: 44px;
+        min-height: 0;
+        margin: 0;
+        font-size: 0;
+    }
+
+    .fs-inside > .fs-title-row > .fs-sub,
+    .fs-inside > div > .fs-title-row:first-child > .fs-sub {
+        display: none;
+    }
+
+    .fs-inside .fs-switch {
+        padding-left: 24px;
+    }
+
+    .fs-doors {
+        display: flex;
+        gap: 6px;
+        padding-bottom: 6px;
+    }
+
+    .fs-doors .fs-btn {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding-inline: 4px;
         font-size: 11px;
     }
 
-    .fs-tag::after {
+    .fs-body .fs-balance {
+        grid-column: auto;
+        justify-content: center;
+        margin: 0;
+    }
+
+    .fs-balance .fs-sub {
         display: none;
+    }
+
+    .fs-balance .fs-sub + .fs-btn {
+        margin: 0;
+    }
+
+    /* knobs: the number beside each, and the name under it */
+    .fs-body .fs-row:not(.fs-tilt) {
+        position: relative;
+        grid-column: auto;
+        grid-template-columns: 38px 27px;
+        justify-content: center;
+        align-content: center;
+        gap: 2px 0;
+        height: 58px;
+        font-size: 11px;
+        line-height: 1;
+    }
+
+    .fs-row > .fs-knob {
+        display: block;
+        grid-area: 1 / 1;
+        touch-action: none;
+        cursor: ns-resize;
+    }
+
+    /* anywhere in its cell will do */
+    .fs-knob::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+    }
+
+    .fs-knob svg {
+        display: block;
+        width: 38px;
+        height: 38px;
+        overflow: visible;
+    }
+
+    .fs-body .fs-row:not(.fs-tilt) > span:not(.fs-knob) {
+        grid-area: 2 / 1 / auto / 3;
+        justify-self: center;
+        white-space: nowrap;
+    }
+
+    .fs-front b,
+    .fs-body .fs-row:not(.fs-tilt) .fs-value {
+        grid-area: 1 / 2;
+        justify-self: start;
+        min-width: 0;
+        height: auto;
+        margin: 0;
+        padding: 0 0 0 2px;
+        opacity: 0.5;
+        pointer-events: none;
+    }
+
+    .fs-front.fs-lit b,
+    .fs-body .fs-row.fs-lit .fs-value {
+        opacity: 1;
+    }
+
+    /* still there for a keyboard or a screen reader */
+    .fs-row:not(.fs-tilt) > .fs-range {
+        position: absolute;
+        inset: 0;
+        height: auto;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .fs-row:has(> .fs-range:focus-visible) {
+        outline: 2px solid var(--fs-ink);
+    }
+
+    .fs-knob-track,
+    .fs-knob-lit {
+        fill: none;
+        stroke: var(--fs-mid);
+        stroke-width: 4;
+    }
+
+    .fs-knob-lit {
+        stroke: var(--fs-accent);
+    }
+
+    .fs-knob-edge {
+        stroke: var(--fs-ink);
+        stroke-width: 4;
+    }
+
+    .fs-knob-cap {
+        fill: var(--fs-ink);
+    }
+
+    .fs-knob-mark {
+        stroke: var(--fs-white);
+        stroke-width: 3;
+    }
+
+    .fs-lit .fs-knob-mark {
+        stroke: var(--fs-accent);
+    }
+
+    /* a folded corner: there's more behind it */
+    .fs-front::before {
+        content: '';
+        position: absolute;
+        right: calc(50% - 32px);
+        bottom: 18px;
+        width: 7px;
+        height: 7px;
+        background: linear-gradient(135deg, transparent 50%, currentColor 50%);
+    }
+
+    .fs-cards {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 4px 5px;
+        margin-bottom: 4px;
+    }
+
+    .fs-card {
+        font-size: 11px;
+    }
+
+    .fs-card canvas,
+    .fs-fresh i {
+        height: 38px;
+    }
+
+    .fs-card span {
+        padding: 3px 0;
     }
 
     .fs-logo svg + svg,
@@ -2061,7 +2359,7 @@ body {
     }
 
     .fs-stage {
-        padding: 30px 26px;
+        padding: 10px;
     }
 
     /* no margin to spare, so it floats over the photo's edge */
@@ -2102,14 +2400,6 @@ body {
 
     .fs-drop .fs-btn:not(.fs-key) {
         font-size: 12px;
-    }
-
-    .fs-row {
-        height: 36px;
-    }
-
-    .fs-range {
-        height: 36px;
     }
 }
 
@@ -2258,21 +2548,17 @@ body {
         display: none;
     }
 
-    .fs-tags,
-    .fs-tag {
-        height: 40px;
-    }
-
-    /* room either side, and below, to scroll by */
     .fs-pad {
-        width: calc(100% - 48px);
         height: 120px;
-        margin-inline: 24px;
     }
 }
 
 @media (max-width: 340px) and (pointer: coarse) {
     .fs-bar .fs-btn {
         min-width: 40px;
+    }
+
+    .fs-doors .fs-btn {
+        padding-inline: 0;
     }
 }
