@@ -536,6 +536,9 @@ function drawBefore(): void {
     paper.getContext('2d')?.drawImage(stage.canvas, 0, 0);
 }
 
+/** true once we've said the effects aren't ready */
+let waiting = false;
+
 function redraw(): void {
     due ||= requestAnimationFrame(() => {
         due = 0;
@@ -552,6 +555,11 @@ function redraw(): void {
             back,
             only,
         );
+        const waits = awake && !plain && !!engine?.waitsFor(look);
+        if (waits !== waiting) {
+            waiting = waits;
+            stage.say(waits ? 'Getting the effects ready…' : '');
+        }
         const moves = look.streak || look.split;
         const marking = shutterOpen && !plain;
         stage.outline(marking && moves ? look : null);

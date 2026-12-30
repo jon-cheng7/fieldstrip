@@ -226,7 +226,7 @@ pnpm dev
 - `src/burn.ts`: Burn's two lists of colours, to edit by hand, and what decides between them
 - `src/styles.ts`: the styles, as lists of tones and colours to edit by hand
 - `src/engine.ts`: develops the photo on the graphics card
-- `src/develop.glsl`: what the graphics card does to each pixel
+- `src/develop.glsl`: what the graphics card does to each pixel. It's built twice: a quick version for the page to start on, then the whole one in the background, for halation, Solarise and every effect but the vignette
 - `src/glow.ts`: the glow pad
 - `src/auto.ts`: finds where Auto should move the sliders
 - `src/grab.ts`: which sliders the Grab tool moves

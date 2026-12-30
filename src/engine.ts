@@ -85,6 +85,8 @@ export interface Engine {
         long: number,
         onPart: (done: number) => void,
     ): Promise<HTMLCanvasElement[]>;
+    /** true while a look's effects are left out, as the shader for them is still being built */
+    waitsFor(look: Look | null): boolean;
     /** hands over the grain once it has grown */
     load(grain: Uint8Array<ArrayBuffer>): void;
 }
@@ -114,14 +116,49 @@ interface Held {
     width: number;
 }
 
+/** the shader, whole or without its slow effects */
+interface Build {
+    program: WebGLProgram;
+    places: Map<string, WebGLUniformLocation | null>;
+    ready: boolean;
+}
+
 type Settings = Record<string, number | [number, number]>;
 
+/** which texture each of the shader's pictures is in, in order */
+const UNITS = [
+    'uPhoto',
+    'uRamp',
+    'uGrain',
+    'uLight',
+    'uFilm',
+    'uRelief',
+    'uVeil',
+    'uHeld',
+    'uLights',
+];
+/** how often to see whether a shader is built, in ms */
+const LOOK_AGAIN = 50;
 /** the long side a swirl's lights are gathered at */
 const LIGHTS = 1536;
 /** the biggest drawing held between passes, in pixels a side */
 const MOST_HELD = 8192;
 /** pieces this big, in pixels, when saving */
 const PIECE = 2048;
+
+/** true when a look has an effect that only the whole shader can draw */
+const needsWhole = (look: Look | null): boolean =>
+    look !== null &&
+    (look.halationOn ||
+        look.streak > 0 ||
+        look.split > 0 ||
+        look.flareOn ||
+        look.oilOn ||
+        look.prismOn ||
+        look.diopterOn ||
+        look.ribsOn ||
+        look.leakOn ||
+        !!styleOf(look.style).solar);
 
 /** every number the shader needs for a look, by its name there */
 export function settingsOf(
@@ -191,8 +228,15 @@ export function buildEngine(
     const gl = found;
 
     let grain: Uint8Array<ArrayBuffer> | null = null;
-    let program: WebGLProgram;
-    let places: Map<string, WebGLUniformLocation | null>;
+    // the quick one is built first, as the whole one can take many seconds
+    let quick: Build;
+    let whole: Build | null;
+    /** the one that's drawing */
+    let using: Build;
+    /** lets shaders be built without holding up the page */
+    let aside: KHR_parallel_shader_compile | null;
+    /** what shows past the photo's edges */
+    let behind: [number, number, number] = [0, 0, 0];
     /** the whole photo and its smaller copy, so going up close is instant */
     let photos: Record<'full' | 'stage', Held>;
     let rampTexture: WebGLTexture;
@@ -231,6 +275,7 @@ export function buildEngine(
     let deep = false;
 
     const place = (name: string): WebGLUniformLocation | null => {
+        const { program, places } = using;
         if (!places.has(name))
             places.set(name, gl.getUniformLocation(program, name));
         return places.get(name)!;
@@ -252,19 +297,63 @@ export function buildEngine(
         return shader;
     }
 
-    function setUp(): void {
-        program = gl.createProgram();
+    /** starts building the shader; asking anything of it before it's ready would hold up the page */
+    function begin(all: boolean): Build {
+        const program = gl.createProgram();
         gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
         gl.attachShader(
             program,
             compile(
                 gl.FRAGMENT_SHADER,
-                source.replace('MOST_SWATCHES', `${MOST}`),
+                source
+                    .replace('MOST_SWATCHES', `${MOST}`)
+                    .replace('IS_WHOLE', `${all}`),
             ),
         );
         gl.linkProgram(program);
-        gl.useProgram(program);
-        places = new Map();
+        return { program, places: new Map(), ready: false };
+    }
+
+    const isReady = (build: Build): boolean =>
+        (build.ready ||=
+            !aside ||
+            !!gl.getProgramParameter(
+                build.program,
+                aside.COMPLETION_STATUS_KHR,
+            ));
+
+    /** the shader a look is drawn with, for now or once everything is built; null when there's none yet */
+    function buildFor(look: Look | null, patient = false): Build | null {
+        if (needsWhole(look)) {
+            if (whole && isReady(whole)) return whole;
+            if (patient) return null;
+        }
+        return isReady(quick) ? quick : null;
+    }
+
+    function use(build: Build): void {
+        gl.useProgram(build.program);
+        using = build;
+        if (build.places.size) return;
+        UNITS.forEach((name, unit) => gl.uniform1i(place(name), unit));
+    }
+
+    /** builds the whole shader once the quick one is done, and asks for a fresh drawing after each */
+    function watch(): void {
+        if (gl.isContextLost()) return;
+        if (!whole && isReady(quick)) {
+            whole = begin(true);
+            onReady();
+        }
+        if (whole && isReady(whole)) return onReady();
+        setTimeout(watch, LOOK_AGAIN);
+    }
+
+    function setUp(): void {
+        aside = gl.getExtension('KHR_parallel_shader_compile');
+        quick = begin(false);
+        whole = null;
+        setTimeout(watch);
         photos = {
             full: { texture: gl.createTexture(), image: null, width: 1 },
             stage: { texture: gl.createTexture(), image: null, width: 1 },
@@ -319,15 +408,6 @@ export function buildEngine(
                 gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         }
-        gl.uniform1i(place('uPhoto'), 0);
-        gl.uniform1i(place('uRamp'), 1);
-        gl.uniform1i(place('uGrain'), 2);
-        gl.uniform1i(place('uLight'), 3);
-        gl.uniform1i(place('uFilm'), 4);
-        gl.uniform1i(place('uRelief'), 5);
-        gl.uniform1i(place('uVeil'), 6);
-        gl.uniform1i(place('uHeld'), 7);
-        gl.uniform1i(place('uLights'), 8);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         sowGrain();
     }
@@ -734,6 +814,10 @@ export function buildEngine(
         up: boolean,
         only: Swatch | null = null,
     ): void {
+        const build = buildFor(look);
+        if (!build) return;
+        use(build);
+        gl.uniform3f(place('uBack'), ...behind);
         const picture = framed(subject, frame);
         const border = view.bare ? BARE : frame.border;
         const mat = matOf(picture, border, frame.pages);
@@ -933,6 +1017,7 @@ export function buildEngine(
     setUp();
 
     return {
+        waitsFor: (look) => needsWhole(look) && !buildFor(look, true),
         load: (grown) => {
             grain = grown;
             if (gl.isContextLost()) return;
@@ -943,10 +1028,14 @@ export function buildEngine(
             if (gl.isContextLost()) return;
             if (canvas.width !== view.width) canvas.width = view.width;
             if (canvas.height !== view.height) canvas.height = view.height;
-            gl.uniform3f(place('uBack'), ...back);
+            behind = back;
             develop(subject, frame, view, look, true, only);
         },
         print: async (subject, frame, look, long, onPart) => {
+            while (!buildFor(look, true)) {
+                if (gl.isContextLost()) throw new Error('lost the engine');
+                await new Promise((next) => setTimeout(next, LOOK_AGAIN));
+            }
             const whole = matOf(
                 framed(subject, frame),
                 frame.border,

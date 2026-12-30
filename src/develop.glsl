@@ -91,6 +91,10 @@ uniform float uApart;
 // and how far round a place counts towards it being among leaves
 uniform float uAmong;
 
+// false leaves out the slow effects, so the page can start on a shader that's quick to build;
+// needsWhole() in engine.ts says which those are
+const bool WHOLE = IS_WHOLE;
+
 const int MOST = MOST_SWATCHES;
 // changes to single colours: each one in OKLab with its range, then its turn, saturation and lightness
 uniform int uSwatches;
@@ -648,6 +652,7 @@ vec2 drift(vec2 lies, float way) {
 
 // streaked, then split
 vec4 moved(vec2 spot, vec2 along, float jitter, bool done) {
+    if (!WHOLE) return taken(spot, lodAt(spot), false);
     vec4 c = expose(spot, along, jitter, done);
     if (uSplit != vec2(0.0)) {
         c.r = expose(apart(spot, -(uTurn * drift(spot, 1.0))), along, jitter, done).r;
@@ -889,7 +894,7 @@ vec4 tuned(vec3 c, vec2 lies, vec2 speck) {
     } else {
         // colours the style leaves alone get plain flecks
         vec3 ink = inkAt(tone + dust);
-        if (uAmong > 0.0) {
+        if (WHOLE && uAmong > 0.0) {
             float leaf = leafAt(lies);
             float hushed = uRim.y * pow(clamp(tone + dust + uShift, 0.0, 1.0) * 0.5, 1.0 / 1.5);
             ink = mix(ink, inkAt(hushed - uShift), leaf);
@@ -907,13 +912,13 @@ void main() {
     vec2 at = uCorner + vec2(gl_FragCoord.x, uHigh + uUp * gl_FragCoord.y) * uScale;
     vec2 lies = uFrom + uTurn * at;
     vec2 speck = at * uTexels;
-    if (uPass == 1) {
+    if (WHOLE && uPass == 1) {
         lies = clamp(lies, vec2(0.0), uSize);
         colour = tuned(sharper(taken(lies, lodAt(lies), false).rgb, lies), lies, speck);
         return;
     }
     bool within = all(greaterThan(at, vec2(0.0))) && all(lessThan(at, uPicture));
-    if (uPass > 2) {
+    if (WHOLE && uPass > 2) {
         vec2 q = (at - uPicture * 0.5) / max(uPicture.x, uPicture.y) - uPrism.xy;
         colour = vec4(uPass == 4 ? lampOf(q) : gathered(q), 1.0);
         return;
@@ -930,8 +935,8 @@ void main() {
     // the crystals are what the picture is made of, so edges break along them
     vec2 from = at;
     vec2 shade = vec2(1.0, 0.0);
-    bool deep = uSlices.x + uCloser.x + uCloser.y > 0.0;
-    bool glazed = deep || uRibs.w > 0.0;
+    bool deep = WHOLE && uSlices.x + uCloser.x + uCloser.y > 0.0;
+    bool glazed = WHOLE && (deep || uRibs.w > 0.0);
     if (glazed) {
         from = glassy(at, 0.0, shade);
         lies = inside(uFrom + uTurn * from);
@@ -944,12 +949,12 @@ void main() {
     vec2 along = uTurn * uStreak * moves(lies);
     // each pixel starts its streak a little apart, or the steps would show
     float jitter = float(scramble(ivec2(floor(at / uScale)), 7u) & 1023u) / 1024.0;
-    bool glows = uGlow + uMist > 0.0;
-    vec3 raw = uPass == 0 || glows ? moved(spot, along, jitter, false).rgb : vec3(0.0);
+    bool glows = WHOLE && uGlow + uMist > 0.0;
+    vec3 raw = !WHOLE || uPass == 0 || glows ? moved(spot, along, jitter, false).rgb : vec3(0.0);
     vec3 own = glows ? bright(raw) : vec3(0.0);
 
     vec3 c;
-    if (uPass == 0) c = tuned(sharper(raw, spot), lies, speck).rgb;
+    if (!WHOLE || uPass == 0) c = tuned(sharper(raw, spot), lies, speck).rgb;
     else {
         vec4 held = deep ? through(at, rough, along, jitter) : moved(spot, along, jitter, true);
         c = held.rgb;
@@ -965,12 +970,12 @@ void main() {
         c = pow(lit + (1.0 - lit) * shade.y, vec3(1.0 / 2.2));
     }
 
-    if (uSwirl.x > 0.0) {
+    if (WHOLE && uSwirl.x > 0.0) {
         vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2));
         c = pow(1.0 - (1.0 - lit) * exp(-swirled(from)), vec3(1.0 / 2.2));
     }
 
-    if (uOil.x > 0.0) {
+    if (WHOLE && uOil.x > 0.0) {
         vec3 film = oiled(lies);
         vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2));
         // it tints what's behind it, and shines a little of its own
@@ -1005,13 +1010,13 @@ void main() {
         c = pow(lit, vec3(1.0 / 2.2));
     }
 
-    if (uFlares > 0) {
+    if (WHOLE && uFlares > 0) {
         vec3 lands = flared((at - uPicture * 0.5) / max(uPicture.x, uPicture.y));
         vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2));
         c = pow(1.0 - (1.0 - lit) * exp(-lands), vec3(1.0 / 2.2));
     }
 
-    if (uLeaks == 1) {
+    if (WHOLE && uLeaks == 1) {
         float lands = leaked((at - uPicture * 0.5) / max(uPicture.x, uPicture.y));
         vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2));
         c = pow(1.0 - (1.0 - lit) * exp(-lands * uLeakInk), vec3(1.0 / 2.2));
