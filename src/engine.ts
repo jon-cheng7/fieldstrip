@@ -235,6 +235,8 @@ export function buildEngine(
     let using: Build;
     /** lets shaders be built without holding up the page */
     let aside: KHR_parallel_shader_compile | null;
+    /** true once a look has needed the whole one */
+    let wanted = false;
     /** what shows past the photo's edges */
     let behind: [number, number, number] = [0, 0, 0];
     /** the whole photo and its smaller copy, so going up close is instant */
@@ -326,6 +328,10 @@ export function buildEngine(
     function buildFor(look: Look | null, patient = false): Build | null {
         if (needsWhole(look)) {
             if (whole && isReady(whole)) return whole;
+            if (!wanted) {
+                wanted = true;
+                if (!aside) setTimeout(watch, LOOK_AGAIN);
+            }
             if (patient) return null;
         }
         return isReady(quick) ? quick : null;
@@ -338,12 +344,16 @@ export function buildEngine(
         UNITS.forEach((name, unit) => gl.uniform1i(place(name), unit));
     }
 
-    /** builds the whole shader once the quick one is done, and asks for a fresh drawing after each */
+    /**
+     * builds the whole shader once the quick one is done, and asks for a fresh drawing after each.
+     * Where it can't be built aside, as in Firefox, it waits until it's wanted, or the page would freeze on opening
+     */
     function watch(): void {
         if (gl.isContextLost()) return;
         if (!whole && isReady(quick)) {
-            whole = begin(true);
+            if (aside || wanted) whole = begin(true);
             onReady();
+            if (!whole) return;
         }
         if (whole && isReady(whole)) return onReady();
         setTimeout(watch, LOOK_AGAIN);
@@ -353,6 +363,7 @@ export function buildEngine(
         aside = gl.getExtension('KHR_parallel_shader_compile');
         quick = begin(false);
         whole = null;
+        wanted = false;
         setTimeout(watch);
         photos = {
             full: { texture: gl.createTexture(), image: null, width: 1 },
