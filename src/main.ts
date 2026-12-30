@@ -8,6 +8,7 @@ import { AUTO, meter, type Spot } from './auto.ts';
 import { bent, carried, FLAT, isNear } from './bend.ts';
 import { BARE, matOf, reshaped } from './border.ts';
 import { button, el } from './dom.ts';
+import type { CompareWay } from './tools.ts';
 import { buildDrop } from './drop.ts';
 import {
     FINISHES,
@@ -76,7 +77,14 @@ let history = startHistory({ look, frame });
 let back: [number, number, number] = [0, 0, 0];
 /** the photo being exported, which must stay open until it's done */
 let saving: Photo | null = null;
-let comparing = false;
+/** how the original is being compared; null when it isn't */
+let comparing: CompareWay | null = null;
+/** the look that was toggled off; any change to it shows the edits again */
+let toggled: Look | null = null;
+/** the key that's held to see the original, by its place on the keyboard; null when none is */
+let peeking: string | null = null;
+/** what the original beside or over the edits was last drawn from */
+let drawnBefore: unknown[] = [];
 /** where Auto or a ready-made grade is taking the look, and the frame it moves on next */
 let gliding: { to: Look; next: number } | null = null;
 /** while Auto's ring is out: the look before, and the one it is asking for */
@@ -115,6 +123,7 @@ let due = 0;
 let charted: { look?: Look; photo?: Photo } = {};
 
 const stage = buildStage({
+    compare: (way) => compare(way),
     move: () => {
         closeKey.setAttribute('aria-pressed', String(stage.isClose()));
         const percent = `${Math.round(stage.zoom() * 100)}%`;
@@ -472,28 +481,55 @@ function wear(finish: FinishName): void {
     redraw();
 }
 
+/** the original, for comparing beside or over the edits. The engine only has one canvas, so it's drawn there first */
+function drawBefore(): void {
+    const paper = stage.before();
+    if (!paper || !engine) {
+        drawnBefore = [];
+        return;
+    }
+    const view = stage.view();
+    const from = [photo, frame, back, ...Object.values(view)];
+    // a shot in hand is redrawn as it moves
+    const same = from.every((v, i) => v === drawnBefore[i]);
+    if (same && !photo.live) return;
+    drawnBefore = photo.live ? [] : from;
+    engine.draw(photo, frame, view, null, back, null);
+    paper.width = view.width;
+    paper.height = view.height;
+    paper.getContext('2d')?.drawImage(stage.canvas, 0, 0);
+}
+
 function redraw(): void {
     due ||= requestAnimationFrame(() => {
         due = 0;
+        if (comparing === 'toggle' && toggled !== look) comparing = null;
+        stage.setComparing(comparing);
+        const plain = peeking !== null || comparing === 'toggle';
         drawMixing();
+        drawBefore();
         engine?.draw(
             photo,
             frame,
             stage.view(),
-            comparing ? null : look,
+            plain ? null : look,
             back,
             only,
         );
         const moves = look.streak || look.split;
-        const marking = shutterOpen && !comparing;
+        const marking = shutterOpen && !plain;
         stage.outline(marking && moves ? look : null);
         stage.halve(marking && look.diopterOn ? look : null);
         // the view can change without the tones, as when the camera opens
         if (charted.look === look && charted.photo === photo) return;
         charted = { look, photo };
         // the tones are counted before these
-        const plain = ungraded(look);
-        const { tones } = paint(photo.sample, photo.levels, plain, photo.stage);
+        const { tones } = paint(
+            photo.sample,
+            photo.levels,
+            ungraded(look),
+            photo.stage,
+        );
         panel.chart(look, tones);
     });
 }
@@ -573,6 +609,7 @@ const straight = (): Photo => bent(photo, frame.tip);
 function reframe(next: Frame, done: boolean): void {
     land();
     if (next.tip !== frame.tip) {
+        const was = look;
         const along = <T extends { x: number; y: number }>(spot: T): T =>
             carried(spot, photo, frame.tip, next.tip);
         look = {
@@ -585,6 +622,8 @@ function reframe(next: Frame, done: boolean): void {
             prismAt: look.prismOn ? along(look.prismAt) : look.prismAt,
             diopterAt: look.diopterOn ? along(look.diopterAt) : look.diopterAt,
         };
+        // the photo moved, but the look didn't change
+        if (toggled === was) toggled = look;
     }
     frame = next;
     stage.reframe(frame);
@@ -830,6 +869,7 @@ async function print(
 /** `work` is what was done to it on an earlier visit */
 function show(next: Photo, id: string | null, work: Work | null = null): void {
     land();
+    comparing = null;
     slots.release();
     mixing = null;
     awake = true;
@@ -1050,13 +1090,16 @@ function syncHistory(): void {
 const closeKey = key('loupe', '100%', () => stage.toggleClose(), 'fs-zoom');
 closeKey.title = 'Click for true size, scroll on the photo to zoom';
 const zoomText = closeKey.querySelector('span')!;
-const compareKey = key('compare', 'Compare', () => {});
-compareKey.title = 'Hold to see the original';
-const save = buildSave(() => {
-    const { pages, border } = frame;
-    const { width, height } = matOf(framed(photo, frame), border, pages);
-    return { width: width / pages, height, pages, name: photo.name };
-}, print);
+const save = buildSave(
+    () => {
+        const { pages, border } = frame;
+        const { width, height } = matOf(framed(photo, frame), border, pages);
+        return { width: width / pages, height, pages, name: photo.name };
+    },
+    print,
+    () => exportDrop.close(),
+    (text) => stage.say(text),
+);
 const exportDrop = buildDrop(
     key('save', 'Export', () => exportDrop.toggle(), 'fs-main'),
     'Export',
@@ -1064,19 +1107,21 @@ const exportDrop = buildDrop(
     save.sync,
 );
 
-const compare = (on: boolean): void => {
-    if (comparing === on) return;
-    comparing = on;
+function compare(way: CompareWay | null): void {
+    land();
+    comparing = way;
+    toggled = look;
     redraw();
-};
-compareKey.addEventListener('pointerdown', () => compare(true));
-for (const end of ['pointerup', 'pointerleave', 'pointercancel', 'blur'])
-    compareKey.addEventListener(end, () => compare(false));
-compareKey.addEventListener('keydown', (e) => {
-    if (e.key === ' ' || e.key === 'Enter') compare(true);
-});
-compareKey.addEventListener('keyup', () => compare(false));
-compareKey.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+function peek(held: string | null): void {
+    if (peeking === held) return;
+    peeking = held;
+    redraw();
+}
+
+const isTyping = (at: EventTarget | null): boolean =>
+    at instanceof HTMLInputElement && at.type === 'text';
 
 window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -1085,6 +1130,7 @@ window.addEventListener('keydown', (e) => {
         );
         if (!dropped.includes(true)) camera.close();
     }
+    if (e.key === '\\' && !isTyping(e.target)) peek(e.code);
     if (!e.ctrlKey && !e.metaKey) return;
     const letter = e.key.toLowerCase();
     const back = letter === 'z' && !e.shiftKey;
@@ -1093,6 +1139,10 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     stepBy(back ? -1 : 1);
 });
+window.addEventListener('keyup', (e) => {
+    if (e.code === peeking) peek(null);
+});
+window.addEventListener('blur', () => peek(null));
 window.addEventListener('dragover', (e) => {
     e.preventDefault();
     document.body.classList.add('fs-dropping');
@@ -1119,7 +1169,6 @@ app.append(
         redoKey,
         historyDrop.node,
         closeKey,
-        compareKey,
         exportDrop.node,
     ),
     stage.node,

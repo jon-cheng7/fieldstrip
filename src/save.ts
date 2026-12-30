@@ -24,6 +24,10 @@ export function buildSave(
         long: number,
         onPart: (done: number) => void,
     ) => Promise<HTMLCanvasElement[]>,
+    /** it's under way, so the panel can go */
+    onStart: () => void,
+    /** how it's getting on, for wherever shows once the panel has gone */
+    onNews: (text: string) => void,
 ): Save {
     let long = Infinity;
     let kind: Kind = 'jpeg';
@@ -77,6 +81,11 @@ export function buildSave(
         says.textContent = `${pages > 1 ? `${pages} files, ` : ''}${Math.round(width * scale)} × ${Math.round(height * scale)} px`;
     }
 
+    function tell(text: string): void {
+        says.textContent = text;
+        onNews(text);
+    }
+
     async function save(): Promise<void> {
         if (busy) return;
         busy = true;
@@ -84,9 +93,10 @@ export function buildSave(
         const { name } = picture();
         const file = kind;
         const colours = gamut;
+        onStart();
         try {
             const papers = await print(long, (done) => {
-                says.textContent = `Developing, ${Math.round(done * 100)}%`;
+                tell(`Developing, ${Math.round(done * 100)}%`);
             });
             const blobs: Blob[] = [];
             for (const paper of papers) {
@@ -109,12 +119,13 @@ export function buildSave(
                 setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
             }
             const bytes = blobs.reduce((sum, blob) => sum + blob.size, 0);
-            says.textContent = `Saved, ${(bytes / 1e6).toFixed(1)} MB`;
+            tell(`Saved, ${(bytes / 1e6).toFixed(1)} MB`);
         } catch {
-            says.textContent =
+            tell(
                 long === Infinity
                     ? "That didn't save. It may be too big here, so try the sharing size."
-                    : "That didn't save. Try again.";
+                    : "That didn't save. Try again.",
+            );
         }
         busy = false;
         go.disabled = false;

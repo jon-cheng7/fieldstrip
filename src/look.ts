@@ -242,7 +242,7 @@ export const START: Look = {
     leakShape: 0,
     grainOn: false,
     grain: 'film',
-    amount: 50,
+    amount: 20,
     size: 50,
     roughness: 40,
     colour: 30,

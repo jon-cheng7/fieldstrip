@@ -1,4 +1,4 @@
-// The tool bar: what a drag on the photo does. A tool with options opens them beside it
+// The tool bar: what a drag on the photo does. A tool with options opens them beside it, and Compare has a bar of its own above
 
 import { button, el } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
@@ -6,11 +6,17 @@ import { icon, type IconName } from './icons.ts';
 export type Tool = 'pan' | 'zoom';
 /** the ways the zoom tool can work */
 export type ZoomWay = 'scrub' | 'box';
+/** the original in place of the edits, next to them, or over part of them */
+export type CompareWay = 'toggle' | 'beside' | 'slide';
 
 export interface Tools {
     node: HTMLElement;
     /** lights up the tool in hand, and the way it works */
     press(tool: Tool, way: ZoomWay): void;
+    /** lights up Compare, and the way it works; null when it's off */
+    compare(way: CompareWay | null): void;
+    /** hides the tools, leaving Compare where it is */
+    stow(on: boolean): void;
     /** puts the options away */
     close(): void;
 }
@@ -19,44 +25,50 @@ const ZOOM_WAYS: [way: ZoomWay, name: string, icon: IconName][] = [
     ['scrub', 'Scrub', 'scrub'],
     ['box', 'Box', 'box'],
 ];
+const COMPARE_WAYS: [way: CompareWay, name: string, icon: IconName][] = [
+    ['toggle', 'Toggle', 'toggle'],
+    ['beside', 'Side by side', 'beside'],
+    ['slide', 'Slide', 'slide'],
+];
 
 function toolKey(
     name: string,
-    held: string,
+    hint: string,
     picture: IconName,
     onClick: () => void,
 ): HTMLButtonElement {
     const node = button('', onClick, 'fs-btn fs-tool');
     node.append(icon(picture, 2));
     node.setAttribute('aria-label', name);
-    node.title = `${name} (hold ${held})`;
+    node.title = `${name} (${hint})`;
     return node;
 }
 
-export function buildTools(
-    pick: (tool: Tool) => void,
-    pickWay: (way: ZoomWay) => void,
-): Tools {
-    const open = (on: boolean): void => {
-        menu.hidden = !on;
-        zoom.setAttribute('aria-expanded', String(on));
-    };
-    const pan = toolKey('Pan', 'Space', 'hand', () => {
-        open(false);
-        pick('pan');
-    });
-    const zoom = toolKey('Zoom', 'Z', 'loupe', () => {
-        open(Boolean(menu.hidden));
-        pick('zoom');
-    });
-    zoom.classList.add('fs-more');
+/** how long the pointer can stray from a menu before it folds away, in ms */
+const STRAY = 200;
 
-    const ways = ZOOM_WAYS.map(([way, name, picture]) => {
+/** a tool with a menu of the ways it can work, which unfolds under the pointer, or at a tap */
+function withWays<T>(
+    tool: HTMLButtonElement,
+    label: string,
+    options: [way: T, name: string, icon: IconName][],
+    pick: (way: T) => void,
+): {
+    node: HTMLElement;
+    isOpen(): boolean;
+    /** it stays open under the pointer either way */
+    open(on: boolean): void;
+    shut(): void;
+    press(way: T): void;
+} {
+    let hovered = false;
+    let leaving = 0;
+    const ways = options.map(([way, name, picture]) => {
         const node = button(
             '',
             () => {
                 open(false);
-                pickWay(way);
+                pick(way);
             },
             'fs-btn fs-way',
         );
@@ -65,21 +77,110 @@ export function buildTools(
     });
     const menu = el('div', 'fs-ways', ...ways.map((w) => w.node));
     menu.setAttribute('role', 'group');
-    menu.setAttribute('aria-label', 'Ways to zoom');
-    open(false);
+    menu.setAttribute('aria-label', label);
+    const open = (on: boolean): void => {
+        menu.hidden = !on && !hovered;
+        tool.setAttribute('aria-expanded', String(!menu.hidden));
+    };
+    const shut = (): void => {
+        clearTimeout(leaving);
+        hovered = false;
+        open(false);
+    };
+    shut();
+    tool.classList.add('fs-more');
+    const node = el('div', 'fs-item', tool, menu);
+    node.addEventListener('pointerenter', (e) => {
+        // a tap opens it by itself, and a drag is only passing
+        if (e.pointerType === 'touch' || e.buttons) return;
+        clearTimeout(leaving);
+        hovered = true;
+        open(true);
+    });
+    node.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'touch') return;
+        clearTimeout(leaving);
+        leaving = window.setTimeout(shut, STRAY);
+    });
+    return {
+        node,
+        isOpen: () => !menu.hidden,
+        open,
+        shut,
+        press: (way) => {
+            for (const w of ways)
+                w.node.setAttribute('aria-pressed', String(w.way === way));
+        },
+    };
+}
 
-    const node = el('div', 'fs-tools', pan, el('div', 'fs-item', zoom, menu));
-    node.setAttribute('role', 'toolbar');
-    node.setAttribute('aria-label', 'Tools');
-    node.setAttribute('aria-orientation', 'vertical');
+export function buildTools(
+    pick: (tool: Tool) => void,
+    pickWay: (way: ZoomWay) => void,
+    pickCompare: (way: CompareWay | null) => void,
+): Tools {
+    /** off, or the way it's working */
+    let comparing: CompareWay | null = null;
+    /** the way it starts with */
+    let last: CompareWay = 'toggle';
+    const close = (): void => {
+        zooms.shut();
+        compares.shut();
+    };
+    const pan = toolKey('Pan', 'hold Space', 'hand', () => {
+        close();
+        pick('pan');
+    });
+    const zoom = toolKey('Zoom', 'hold Z', 'loupe', () => {
+        compares.shut();
+        zooms.open(!zooms.isOpen());
+        pick('zoom');
+    });
+    const zooms = withWays(zoom, 'Ways to zoom', ZOOM_WAYS, pickWay);
+    const compare = toolKey('Compare', 'hold \\', 'compare', () => {
+        const on = !comparing;
+        zooms.shut();
+        compares.open(on);
+        pickCompare(on ? last : null);
+    });
+    compare.setAttribute('aria-pressed', 'false');
+    const compares = withWays(
+        compare,
+        'Ways to compare',
+        COMPARE_WAYS,
+        (way) => {
+            last = way;
+            pickCompare(way);
+        },
+    );
+    compares.press(last);
+
+    const bar = el('div', 'fs-tools', pan, zooms.node);
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Tools');
+    bar.setAttribute('aria-orientation', 'vertical');
+    const node = el(
+        'div',
+        'fs-rail',
+        el('div', 'fs-tools', compares.node),
+        bar,
+    );
     return {
         node,
         press: (tool, way) => {
             pan.setAttribute('aria-pressed', String(tool === 'pan'));
             zoom.setAttribute('aria-pressed', String(tool === 'zoom'));
-            for (const w of ways)
-                w.node.setAttribute('aria-pressed', String(w.way === way));
+            zooms.press(way);
         },
-        close: () => open(false),
+        compare: (way) => {
+            comparing = way;
+            compare.setAttribute('aria-pressed', String(way !== null));
+            compares.press(way ?? last);
+        },
+        stow: (on) => {
+            close();
+            bar.classList.toggle('fs-stowed', on);
+        },
+        close,
     };
 }

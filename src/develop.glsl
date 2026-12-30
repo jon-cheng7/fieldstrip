@@ -61,6 +61,8 @@ uniform vec3 uStill;
 uniform mat2 uStillTurn;
 
 uniform float uGain;
+// how bright the photo's 1 is; more than white in a RAW
+uniform float uRange;
 uniform float uContrast;
 uniform float uLift;
 uniform float uPull;
@@ -200,9 +202,38 @@ float stray(float tone, vec2 at, uint seed) {
     return d;
 }
 
+// brightened tones ease off under white; this and the next two match light.ts
+float eased(float tone, float top) {
+    if (top <= 1.0 || tone <= 0.6) return min(tone, 1.0);
+    float along = min(1.0, (tone - 0.6) / (top - 0.6));
+    return 0.6 + 0.4 * (1.0 - pow(1.0 - along, (top - 0.6) / 0.4));
+}
+
+float bowed(float tone) {
+    if (uContrast <= 1.0) return (tone - 0.5) * uContrast + 0.5;
+    float off = clamp(tone, 0.0, 1.0) * 2.0 - 1.0;
+    return 0.5 + sign(off) * (1.0 - pow(1.0 - abs(off), uContrast)) * 0.5;
+}
+
+// a colour as its grey and how far each channel is from it, paled until it fits
+vec3 fitted(float grey, vec3 off) {
+    float base = clamp(grey, 0.0, 1.0);
+    vec3 room = mix(vec3(base), vec3(1.0 - base), step(0.0, off)) / max(abs(off), 1e-5);
+    return base + off * min(1.0, min(room.r, min(room.g, room.b)));
+}
+
+// what's brighter than white brought back under it, halfway between keeping its colour and letting it pale
+vec3 under(vec3 c, float gain, float top) {
+    if (top <= 1.0) return c;
+    float most = max(max(c.r, max(c.g, c.b)), 1e-4);
+    float whole = max(luma(c), 1e-4);
+    float pale = eased(whole, gain);
+    return 0.5 * (fitted(pale, (c - whole) * pale / whole) + c * eased(most, top) / most);
+}
+
 // bright light in real amounts, as gather() in halation.ts has it
 vec3 bright(vec3 c) {
-    vec3 real = pow(c, vec3(2.2));
+    vec3 real = pow(under(c * uRange, uRange, uRange), vec3(2.2));
     float all = max(dot(real, vec3(0.6, 0.35, 0.05)), real.r * 0.9);
     if (uGlowOwn > 0.5) all = max(all, max(real.g, real.b) * 0.9);
     float over = max(0.0, (all - uThreshold) / (1.0 - uThreshold));
@@ -750,26 +781,6 @@ vec3 inkAt(float tone) {
     return textureLod(uRamp, vec2((place * 255.0 + 0.5) / 256.0, 0.5), 0.0).rgb;
 }
 
-// brightened tones ease off under white; this and the next two match light.ts
-float eased(float tone, float top) {
-    if (top <= 1.0 || tone <= 0.6) return min(tone, 1.0);
-    float along = min(1.0, (tone - 0.6) / (top - 0.6));
-    return 0.6 + 0.4 * (1.0 - pow(1.0 - along, (top - 0.6) / 0.4));
-}
-
-float bowed(float tone) {
-    if (uContrast <= 1.0) return (tone - 0.5) * uContrast + 0.5;
-    float off = clamp(tone, 0.0, 1.0) * 2.0 - 1.0;
-    return 0.5 + sign(off) * (1.0 - pow(1.0 - abs(off), uContrast)) * 0.5;
-}
-
-// a colour as its grey and how far each channel is from it, paled until it fits
-vec3 fitted(float grey, vec3 off) {
-    float base = clamp(grey, 0.0, 1.0);
-    vec3 room = mix(vec3(base), vec3(1.0 - base), step(0.0, off)) / max(abs(off), 1e-5);
-    return base + off * min(1.0, min(room.r, min(room.g, room.b)));
-}
-
 float skinned(vec3 c, float strong) {
     if (c.r < c.g || c.g < c.b) return 0.0;
     float hue = (c.g - c.b) / max(c.r - c.b, 1e-4);
@@ -782,12 +793,7 @@ float skinned(vec3 c, float strong) {
 vec3 lit(vec3 c, float relief) {
     c *= uGain * uWhite;
     float top = uGain * max(uWhite.r, max(uWhite.g, uWhite.b));
-    if (top > 1.0) {
-        float most = max(max(c.r, max(c.g, c.b)), 1e-4);
-        float whole = max(luma(c), 1e-4);
-        float pale = eased(whole, uGain);
-        c = 0.5 * (fitted(pale, (c - whole) * pale / whole) + c * eased(most, top) / most);
-    }
+    c = under(c, uGain, top);
 
     float was = clamp(luma(c), 0.0, 1.0);
     // spares whatever is near black or white
@@ -930,7 +936,7 @@ void main() {
     if (glows) {
         vec3 near = glowAt(lies, along, uGlowSizes.x);
         vec3 far = glowAt(lies, along, uGlowSizes.y);
-        float gain = pow(uGain, 2.2);
+        float gain = pow(uGain / uRange, 2.2);
         // only what spills past the light itself, so a bright sky isn't tinted all over
         vec3 spill = max(vec3(0.0), 0.6 * near + 0.4 * far - own);
         vec3 lit = pow(c, vec3(2.2));

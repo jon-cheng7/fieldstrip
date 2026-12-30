@@ -42,8 +42,14 @@ Shrinking a photo averages its grain away. Click the photo to see the grain at i
 ## Zoom
 
 - **Scroll on the photo:** up to zoom in, down to zoom out, towards the pointer. It stops off at true size on the way past
+- **Compare**, in its own bar above the tools, shows the original. Click it to start, and again to stop. Point at it, or tap it, to pick how. Hold `\` for a quick look at the original at any time
+    - **Toggle:** the original in place of your edits, until you change something
+    - **Side by side:** the original on the left and your edits on the right, zooming and moving together
+    - **Slide:** drag the line across the photo, with the original to its left
+
+    All three carry on while you crop, turn or straighten in Body
 - **Pan**, on the tool bar, is the tool to start with: up close, drag to move the photo about. Hold Space to borrow it
-- **Zoom**, below it, works two ways. Click it to open them beside it. Hold Z to borrow it
+- **Zoom**, below it, works two ways. Point at it, or tap it, to open them beside it. Hold Z to borrow it
     - **Scrub:** drag right to zoom in and left to zoom out, about the spot you grabbed
     - **Box:** drag a box round something to fill the stage with it
 - **The zoom button:** shows the size now. Click it, or the photo, for true size and back

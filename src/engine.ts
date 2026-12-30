@@ -16,6 +16,7 @@ import {
     lightSize,
     spreadOf,
 } from './halation.ts';
+import { shown } from './light.ts';
 import { gradeOf } from './grade.ts';
 import {
     type Format,
@@ -137,6 +138,7 @@ export function settingsOf(
         (film ? ENLARGED[look.format] : 1);
     const crystal = Math.max(0.5, (share * long) / 1000);
     return {
+        uRange: levels.range,
         uGain: levels.range * 2 ** ((look?.exposure ?? 0) / 50 / 2.2),
         uContrast: 1 + (look?.contrast ?? 0) / 100,
         uLift: (look?.shadows ?? 0) / 200,
@@ -421,7 +423,11 @@ export function buildEngine(
         held.image = image;
     }
 
-    function holdLight(image: HTMLCanvasElement, look: Look): void {
+    function holdLight(
+        image: HTMLCanvasElement,
+        range: number,
+        look: Look,
+    ): void {
         flat(3, light.texture);
         const { own } = look;
         const as = `${look.threshold} ${own}`;
@@ -435,7 +441,8 @@ export function buildEngine(
             if (!ctx) return;
             ctx.imageSmoothingQuality = 'high';
             ctx.drawImage(image, 0, 0, width, height);
-            light.pixels = ctx.getImageData(0, 0, width, height);
+            const pixels = ctx.getImageData(0, 0, width, height);
+            light.pixels = range > 1 ? shown(pixels, range) : pixels;
             light.image = image;
         }
         light.as = as;
@@ -790,7 +797,7 @@ export function buildEngine(
         const glows =
             look !== null && look.halationOn && look.halation + look.mist > 0;
         if (glows) {
-            holdLight(subject.stage, look);
+            holdLight(subject.stage, subject.levels.range, look);
             gl.uniform3f(place('uGlowTint'), ...glowInk(look));
         }
         // small film is enlarged more, and its glow with it

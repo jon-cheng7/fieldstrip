@@ -30,7 +30,13 @@ import {
     ovalIn,
     type Grip,
 } from './subject.ts';
-import { buildTools, type Tool, type ZoomWay } from './tools.ts';
+import { icon } from './icons.ts';
+import {
+    buildTools,
+    type CompareWay,
+    type Tool,
+    type ZoomWay,
+} from './tools.ts';
 
 export interface Stage {
     node: HTMLElement;
@@ -65,12 +71,18 @@ export interface Stage {
     outline(look: Look | null): void;
     /** marks a look's diopter: a point on its edge, and a handle that turns it; null for no marks */
     halve(look: Look | null): void;
+    /** makes room for the original in the way it's compared; null when it isn't */
+    setComparing(way: CompareWay | null): void;
+    /** where the original is drawn, when it's on show along with the edits */
+    before(): HTMLCanvasElement | null;
     turn(quarters: number): void;
     flip(way: 'across' | 'down'): void;
     say(text: string): void;
 }
 
 export interface StageHears {
+    /** a way to compare was picked, or null to stop */
+    compare(way: CompareWay | null): void;
     /** the view changed */
     move(): void;
     /** the framing changed; `done` is false during a drag */
@@ -126,6 +138,8 @@ const clamp = (v: number, low: number, high: number): number =>
     Math.min(high, Math.max(low, v));
 const degrees = (radians: number): number => (radians * 180) / Math.PI;
 
+/** between the original and the edits, side by side, in css pixels; matches .fs-before */
+const GAP = 12;
 /** how close to the crop's edge counts as holding it, in css pixels */
 const GRIP = 18;
 /** the same for the subject's ellipse */
@@ -172,6 +186,15 @@ export function buildStage(hears: StageHears): Stage {
     finder.hidden = true;
     const feather = el('i');
     const oval = el('div', 'fs-oval', feather, el('b'));
+    const before = el('canvas', 'fs-photo fs-before');
+    before.hidden = true;
+    before.setAttribute('role', 'img');
+    before.setAttribute('aria-label', 'Before');
+    const divider = el('div', 'fs-divider', icon('slide', 2));
+    divider.hidden = true;
+    divider.tabIndex = 0;
+    divider.setAttribute('role', 'slider');
+    divider.setAttribute('aria-label', 'Before and after');
     const marks = el('div', 'fs-marks', oval);
     marks.hidden = true;
     const point = el('b');
@@ -190,8 +213,10 @@ export function buildStage(hears: StageHears): Stage {
         'figure',
         'fs-figure',
         canvas,
+        before,
         marks,
         halves,
+        divider,
         finder,
         el('span', 'fs-measure fs-measure-wide', wide),
         el('span', 'fs-measure fs-measure-high', high),
@@ -207,6 +232,7 @@ export function buildStage(hears: StageHears): Stage {
             way = picked;
             syncTool();
         },
+        (picked) => hears.compare(picked),
     );
     const box = el('div', 'fs-box');
     box.hidden = true;
@@ -236,6 +262,11 @@ export function buildStage(hears: StageHears): Stage {
     let view: View = { x: 0, y: 0, scale: 1, width: 1, height: 1 };
     /** the size of whatever is on show, before it is fitted */
     let shown: Size = size;
+    let comparing: CompareWay | null = null;
+    /** how far across the picture the original goes, 0-1 */
+    let covered = 0.5;
+    /** how far a drag that began on the original is from the same place in the edits, in css pixels */
+    let shift = 0;
     /** how far the border sticks out past the photo when framing: left, top, right, bottom */
     let spare: [number, number, number, number] = [0, 0, 0, 0];
     let drag: Drag | null = null;
@@ -244,14 +275,34 @@ export function buildStage(hears: StageHears): Stage {
     let settling = false;
     let hush = 0;
 
+    const isPaired = (): boolean =>
+        comparing === 'beside' || comparing === 'slide';
+    /** from a place on the original, when it's beside the edits, to the same place in them */
+    function aside(x: number): number {
+        if (comparing !== 'beside') return 0;
+        const { left, width } = figure.getBoundingClientRect();
+        return x < left - GAP / 2 ? width + GAP : 0;
+    }
+    function slideTo(share: number): void {
+        covered = clamp(share, 0, 1);
+        figure.style.setProperty('--fs-slid', `${covered * 100}%`);
+        divider.setAttribute(
+            'aria-valuenow',
+            String(Math.round(covered * 100)),
+        );
+    }
+
     const sharpness = (): number => window.devicePixelRatio || 1;
     const room = (): Size => {
         const css = getComputedStyle(node);
-        return {
-            width:
-                node.clientWidth -
+        const wide = Math.max(
+            GAP + 2,
+            node.clientWidth -
                 parseFloat(css.paddingLeft) -
                 parseFloat(css.paddingRight),
+        );
+        return {
+            width: comparing === 'beside' ? (wide - GAP) / 2 : wide,
             height:
                 node.clientHeight -
                 parseFloat(css.paddingTop) -
@@ -365,6 +416,9 @@ export function buildStage(hears: StageHears): Stage {
         }
         figure.style.width = `${view.width / sharp}px`;
         figure.style.height = `${view.height / sharp}px`;
+        // the original goes in the margin
+        figure.style.marginLeft =
+            comparing === 'beside' ? `${view.width / sharp + GAP}px` : '';
         wide.textContent = `${Math.round(zoom ? shown.width : mat.width)} px`;
         high.textContent = `${Math.round(zoom ? shown.height : mat.height)} px`;
         hears.move();
@@ -516,7 +570,7 @@ export function buildStage(hears: StageHears): Stage {
     }
 
     /** which side or corner of the crop is under a point; null when outside it, 0 and 0 inside */
-    function sideAt(e: PointerEvent): Point | null {
+    function sideAt(atX: number, atY: number): Point | null {
         const box = crop.getBoundingClientRect();
         const grip = (length: number): number => Math.min(GRIP, length / 3);
         const which = (v: number, low: number, top: number): number | null => {
@@ -524,8 +578,8 @@ export function buildStage(hears: StageHears): Stage {
             if (v < low - near || v > top + near) return null;
             return v < low + near ? -1 : v > top - near ? 1 : 0;
         };
-        const x = which(e.clientX, box.left, box.right);
-        const y = which(e.clientY, box.top, box.bottom);
+        const x = which(atX, box.left, box.right);
+        const y = which(atY, box.top, box.bottom);
         return x === null || y === null ? null : { x, y };
     }
 
@@ -691,7 +745,8 @@ export function buildStage(hears: StageHears): Stage {
     }
 
     function begin(e: PointerEvent): Drag | null {
-        const { clientX: x, clientY: y } = e;
+        shift = aside(e.clientX);
+        const [x, y] = [e.clientX + shift, e.clientY];
         const inside = figure.getBoundingClientRect();
         const on =
             x >= inside.left &&
@@ -715,7 +770,7 @@ export function buildStage(hears: StageHears): Stage {
         if (bending && on) return { kind: 'bend', x, y, from: frame };
         if (moving && on) return { kind: 'shot', x, y };
         // a crop's edge can be held from just outside the photo
-        const side = framing ? sideAt(e) : null;
+        const side = framing ? sideAt(x, y) : null;
         const edge = side && (side.x || side.y);
         if (!on && !edge)
             return zoom !== null ? null : { kind: 'outside', x, y };
@@ -734,6 +789,7 @@ export function buildStage(hears: StageHears): Stage {
         if (e.button !== 0 || !e.isPrimary || settling) return;
         if (tools.node.contains(e.target as Node)) return;
         tools.close();
+        if (divider.contains(e.target as Node)) return;
         drag = begin(e);
         moved = false;
         if (!drag) return;
@@ -742,7 +798,8 @@ export function buildStage(hears: StageHears): Stage {
     });
 
     node.addEventListener('pointermove', (e) => {
-        const { clientX: x, clientY: y } = e;
+        const y = e.clientY;
+        const x = e.clientX + (drag ? shift : aside(e.clientX));
         if (!drag) {
             finder.style.cursor = levelling
                 ? 'crosshair'
@@ -750,7 +807,8 @@ export function buildStage(hears: StageHears): Stage {
                   ? 'grab'
                   : moving
                     ? 'move'
-                    : cursorOf(sideAt(e));
+                    : cursorOf(sideAt(x, y));
+            before.style.cursor = framing ? finder.style.cursor : '';
             const mark = drawing ? null : markAt(x, y);
             node.style.cursor = mark ? 'grab' : '';
             canvas.style.cursor =
@@ -786,7 +844,7 @@ export function buildStage(hears: StageHears): Stage {
             case 'box': {
                 const all = node.getBoundingClientRect();
                 box.hidden = false;
-                box.style.left = `${Math.min(x, drag.x) - all.left}px`;
+                box.style.left = `${Math.min(x, drag.x) - shift - all.left}px`;
                 box.style.top = `${Math.min(y, drag.y) - all.top}px`;
                 box.style.width = `${Math.abs(x - drag.x)}px`;
                 box.style.height = `${Math.abs(y - drag.y)}px`;
@@ -898,6 +956,7 @@ export function buildStage(hears: StageHears): Stage {
 
     function end(e: PointerEvent, dropped: boolean): void {
         const was = drag;
+        const [x, y] = [e.clientX + shift, e.clientY];
         drag = null;
         syncTool();
         if (!was) return;
@@ -909,14 +968,10 @@ export function buildStage(hears: StageHears): Stage {
                 if (!dropped) return;
                 if (moved) {
                     if (was.kind === 'box')
-                        zoomInto(
-                            under(was.x, was.y),
-                            under(e.clientX, e.clientY),
-                        );
+                        zoomInto(under(was.x, was.y), under(x, y));
                     return;
                 }
                 const edge = figure.getBoundingClientRect();
-                const { clientX: x, clientY: y } = e;
                 if (x < edge.left || x > edge.right) return;
                 if (y < edge.top || y > edge.bottom) return;
                 setClose(zoom === null, under(x, y));
@@ -924,10 +979,7 @@ export function buildStage(hears: StageHears): Stage {
             }
             case 'shot':
                 if (moved)
-                    hears.moved(
-                        dropped ? across(was, e.clientX, e.clientY) : null,
-                        true,
-                    );
+                    hears.moved(dropped ? across(was, x, y) : null, true);
                 return;
             case 'bend':
             case 'crop':
@@ -935,8 +987,8 @@ export function buildStage(hears: StageHears): Stage {
                 return;
             case 'line': {
                 line.hidden = true;
-                const dx = e.clientX - was.x;
-                const dy = e.clientY - was.y;
+                const dx = x - was.x;
+                const dy = y - was.y;
                 if (dropped && Math.hypot(dx, dy) < SLIP) return;
                 const slope = degrees(Math.atan2(dy, dx));
                 // upright lines, like a doorway, count too
@@ -947,7 +999,7 @@ export function buildStage(hears: StageHears): Stage {
             }
             case 'draw': {
                 if (!moved) return;
-                const far = Math.hypot(e.clientX - was.x, e.clientY - was.y);
+                const far = Math.hypot(x - was.x, y - was.y);
                 const kept = dropped && far >= SLIP;
                 hears.subject(kept ? {} : { still: was.was }, true);
                 if (kept) hears.drawn();
@@ -989,7 +1041,11 @@ export function buildStage(hears: StageHears): Stage {
             const unit = [1, 33, 400][e.deltaMode] ?? 1;
             const far = e.deltaY * unit * (e.ctrlKey ? PINCH : 1);
             const times = 2 ** (-clamp(far, -200, 200) / DOUBLE);
-            zoomAt(e.clientX, e.clientY, (zoom ?? fitted) * times);
+            zoomAt(
+                e.clientX + aside(e.clientX),
+                e.clientY,
+                (zoom ?? fitted) * times,
+            );
         },
         { passive: false },
     );
@@ -1028,6 +1084,23 @@ export function buildStage(hears: StageHears): Stage {
         true,
     );
     window.addEventListener('blur', () => borrow(null));
+
+    const slideWith = (e: PointerEvent): void => {
+        const { left, width } = figure.getBoundingClientRect();
+        slideTo((e.clientX - left) / width);
+    };
+    divider.addEventListener('pointerdown', (e) => {
+        if (e.button === 0) divider.setPointerCapture(e.pointerId);
+    });
+    divider.addEventListener('pointermove', (e) => {
+        if (divider.hasPointerCapture(e.pointerId)) slideWith(e);
+    });
+    divider.addEventListener('keydown', (e) => {
+        const by = { ArrowLeft: -0.05, ArrowRight: 0.05 }[e.key];
+        if (!by) return;
+        e.preventDefault();
+        slideTo(covered + by);
+    });
     syncTool();
     new ResizeObserver(lay).observe(node);
 
@@ -1056,8 +1129,9 @@ export function buildStage(hears: StageHears): Stage {
         view: () => view,
         isClose: () => zoom !== null,
         zoom: () => zoom ?? fitted,
-        place: onPhoto,
-        spot: (x, y, reach) => {
+        place: (x, y) => onPhoto(x + aside(x), y),
+        spot: (from, y, reach) => {
+            const x = from + aside(from);
             const at = under(x, y);
             const { width, height } = framed(size, frame);
             if (at.x < 0 || at.y < 0 || at.x > width || at.y > height)
@@ -1081,8 +1155,7 @@ export function buildStage(hears: StageHears): Stage {
             framing = on;
             finder.hidden = !on;
             node.classList.toggle('fs-framing', on);
-            tools.node.hidden = on;
-            tools.close();
+            tools.stow(on);
             syncTool();
             if (on && zoom !== null) setClose(false, middle);
             else lay();
@@ -1141,6 +1214,18 @@ export function buildStage(hears: StageHears): Stage {
             halves.style.width = `${STEM}px`;
             halves.style.rotate = `${degrees(Math.atan2(dy, dx))}deg`;
         },
+        setComparing: (next) => {
+            if (comparing === next) return;
+            comparing = next;
+            tools.compare(next);
+            before.hidden = !isPaired();
+            divider.hidden = next !== 'slide';
+            node.classList.toggle('fs-beside', next === 'beside');
+            node.classList.toggle('fs-sliding', next === 'slide');
+            if (next === 'slide') slideTo(0.5);
+            lay();
+        },
+        before: () => (isPaired() ? before : null),
         turn: (quarters) => turn(quarters),
         flip: (way) => flip(way),
         say: (text) => {

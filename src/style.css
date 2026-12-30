@@ -338,6 +338,89 @@ body {
     cursor: default;
 }
 
+/* the original, for comparing */
+.fs-before {
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+.fs-before[hidden],
+.fs-divider[hidden] {
+    display: none;
+}
+
+.fs-beside .fs-before {
+    left: calc(-100% - 12px);
+}
+
+.fs-beside .fs-measure {
+    display: none;
+}
+
+/* the photo underneath takes the drags */
+.fs-sliding .fs-before {
+    clip-path: inset(0 calc(100% - var(--fs-slid)) 0 0);
+    pointer-events: none;
+}
+
+.fs-divider {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    left: var(--fs-slid);
+    display: grid;
+    place-items: center;
+    width: 36px;
+    translate: -50% 0;
+    color: var(--fs-ink);
+    cursor: ew-resize;
+    touch-action: none;
+    /* faint until it's wanted, so the photo shows through */
+    opacity: 0.35;
+    transition: opacity 0.3s 0.4s;
+}
+
+.fs-divider:hover,
+.fs-divider:active,
+.fs-divider:focus-visible {
+    opacity: 1;
+    transition: opacity 0.1s;
+}
+
+/* only its handle, so the crop can be reached past it */
+.fs-framing .fs-divider {
+    pointer-events: none;
+}
+
+.fs-framing .fs-divider svg {
+    pointer-events: auto;
+}
+
+/* they'd swing round the photo rather than turn with it */
+.fs-swinging .fs-divider,
+.fs-swinging.fs-beside .fs-before {
+    visibility: hidden;
+}
+
+.fs-divider::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto;
+    width: 2px;
+    background: #fff;
+    box-shadow: 0 0 2px rgb(0 0 0 / 0.8);
+}
+
+.fs-divider svg {
+    position: relative;
+    box-sizing: content-box;
+    padding: 7px 5px;
+    border: 2px solid var(--fs-ink);
+    background: var(--fs-pale);
+}
+
 .fs-close .fs-photo {
     cursor: grab;
 }
@@ -631,16 +714,28 @@ body {
 }
 
 /* sits in the margin, clear of the photo */
-.fs-tools {
+.fs-rail {
+    position: absolute;
     z-index: 1;
     top: 50%;
     left: 12px;
+    display: grid;
+    gap: 12px;
     translate: 0 -50%;
-    gap: 4px;
     cursor: default;
+    pointer-events: none;
 }
 
-.fs-tools[hidden],
+.fs-tools {
+    position: relative;
+    gap: 4px;
+    pointer-events: auto;
+}
+
+.fs-stowed {
+    visibility: hidden;
+}
+
 .fs-ways[hidden] {
     display: none;
 }
@@ -671,13 +766,43 @@ body {
     top: -6px;
     left: calc(100% + 12px);
     gap: 4px;
+    /* as wide as its longest name, not the tool it hangs from */
+    width: max-content;
+    animation: fs-unfold 0.12s ease-out;
+}
+
+/* the pointer can cross the gap without losing it */
+.fs-ways::before {
+    content: '';
+    position: absolute;
+    inset: 0 100% 0 -16px;
+}
+
+@keyframes fs-unfold {
+    from {
+        clip-path: inset(0 100% 0 -16px);
+    }
+    to {
+        clip-path: inset(0 -6px -6px -16px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fs-ways {
+        animation: none;
+    }
 }
 
 .fs-way {
     justify-content: flex-start;
     gap: 12px;
-    width: 116px;
+    min-width: 116px;
     height: 44px;
+    white-space: nowrap;
+}
+
+.fs-way svg {
+    flex: none;
 }
 
 .fs-note {
@@ -1716,7 +1841,7 @@ body {
     }
 
     /* no margin to spare, so it floats over the photo's edge */
-    .fs-tools {
+    .fs-rail {
         left: 6px;
     }
 
