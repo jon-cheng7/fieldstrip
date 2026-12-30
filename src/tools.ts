@@ -3,7 +3,7 @@
 import { button, el } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
 
-export type Tool = 'pan' | 'zoom';
+export type Tool = 'pan' | 'zoom' | 'grab';
 /** the ways the zoom tool can work */
 export type ZoomWay = 'scrub' | 'box';
 /** the original in place of the edits, next to them, or over part of them */
@@ -137,6 +137,10 @@ export function buildTools(
         pick('zoom');
     });
     const zooms = withWays(zoom, 'Ways to zoom', ZOOM_WAYS, pickWay);
+    const grab = toolKey('Grab', 'hold G', 'grab', () => {
+        close();
+        pick('grab');
+    });
     const compare = toolKey('Compare', 'hold \\', 'compare', () => {
         const on = !comparing;
         zooms.shut();
@@ -155,7 +159,7 @@ export function buildTools(
     );
     compares.press(last);
 
-    const bar = el('div', 'fs-tools', pan, zooms.node);
+    const bar = el('div', 'fs-tools', pan, zooms.node, grab);
     bar.setAttribute('role', 'toolbar');
     bar.setAttribute('aria-label', 'Tools');
     bar.setAttribute('aria-orientation', 'vertical');
@@ -170,6 +174,7 @@ export function buildTools(
         press: (tool, way) => {
             pan.setAttribute('aria-pressed', String(tool === 'pan'));
             zoom.setAttribute('aria-pressed', String(tool === 'zoom'));
+            grab.setAttribute('aria-pressed', String(tool === 'grab'));
             zooms.press(way);
         },
         compare: (way) => {

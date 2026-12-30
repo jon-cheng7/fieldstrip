@@ -34,7 +34,7 @@ const STILL: Dials = {
     tint: 0,
 };
 
-/** finished photos have their highlights brought down and their shadows up, never the other way */
+/** finished photos have their highlights brought down and their shadows up, never the other way, unless they're flat */
 const LIMITS: Partial<Record<Dial, [number, number]>> = {
     highlights: [-100, 0],
     shadows: [0, 100],
@@ -171,28 +171,36 @@ function wellLit(tone: number): number {
     return low + ((high - low) * (clamp(tone) - a)) / (b - a);
 }
 
-/** part of the way from one tone to another, or none for a small step: it may be meant */
-function towards(from: number, to: number): number {
-    const by = to - from;
-    return from + Math.sign(by) * Math.max(0, Math.abs(by) * 0.6 - 0.015);
-}
+/** blacks paler than this make a photo flat, as haze and stray light do */
+const PALE = 0.1;
 
-/** with no reference to go by: near black to near white, and the middle neither dark nor pale */
-function exposed(tones: number[]): number[] {
+/** with no reference to go by: near black to near white, and the middle neither dark nor pale.
+ *  `finished` is for a photo that may be faded on purpose, unlike a RAW */
+function exposed(tones: number[], finished: boolean): number[] {
     const low = tones[0]!;
     const high = tones.at(-1)!;
-    // a foggy or faded photo stays a little so
-    const dark = Math.max(Math.min(low, 0.03), low - 0.08);
-    const light = Math.min(Math.max(high, 0.96), high + 0.4);
-    const at = (tone: number): number =>
-        clamp((tone - low) / Math.max(0.01, high - low));
-    const middle = Math.min(0.9, Math.max(0.1, at(tones[19]!)));
+    const span = Math.max(0.01, high - low);
+    const at = (tone: number): number => clamp((tone - low) / span);
+    const dark = Math.min(low, 0.05);
+    const light = Math.min(Math.max(high, 0.94), high + 0.4);
     // most photos are fine already; the rest go halfway, so night still looks like night
-    const fine = Math.min(0.72, Math.max(0.35, middle));
+    const now = tones[19]!;
+    const middle = Math.min(0.9, Math.max(0.1, at(now)));
+    const fine =
+        now > 0.35 && now < 0.72
+            ? middle
+            : Math.min(0.72, Math.max(0.35, middle));
     const bend = Math.log((middle + fine) / 2) / Math.log(middle);
-    return tones.map((tone) =>
-        towards(tone, dark + (light - dark) * at(tone) ** bend),
-    );
+    const deeper = finished ? 0.4 : 1;
+    return tones.map((tone) => {
+        const along = at(tone);
+        const by =
+            (dark - low) * (1 - along) ** 2 * deeper +
+            (light - high) * along * 0.6 +
+            (light - dark) * (along ** bend - along) * 0.6;
+        // a small step may be meant
+        return tone + Math.sign(by) * Math.max(0, Math.abs(by) - 0.015);
+    });
 }
 
 /** where the light settings move a tone; the steps match lighting() in light.ts */
@@ -208,6 +216,14 @@ function lit(from: number, dials: Dials, range = 1): number {
         clamp(bowed(tone + nudge, contrast)) ** (2 ** (-dials.midtones / 50))
     );
 }
+
+/** the tone of a spot as the light sliders find it: after exposure, before they move it */
+export const struck = (photo: Photo, look: Look, spot: Spot): number =>
+    lit(
+        toneIn(photo, look, spot),
+        { ...STILL, exposure: look.exposure },
+        photo.levels.range,
+    );
 
 /** how much a subject counts, against all the rest of the picture */
 const WEIGHT = 1;
@@ -308,6 +324,7 @@ export function meter(
           })
         : exposed(
               tones.map((tone) => clamp((plain(tone) - low) / (high - low))),
+              !photo.deep,
           ).map((tone) => lit(tone, best));
     // elsewhere Shift only repeats what Exposure does, and Saturation moves no tones
     const free = AUTO.filter(
@@ -387,7 +404,11 @@ export function meter(
     // lifting a dark face by flattening everything else leaves it grey
     const limits: typeof LIMITS = reference
         ? LIMITS
-        : { ...LIMITS, contrast: [Math.min(0, best.contrast), 100] };
+        : {
+              ...LIMITS,
+              contrast: [Math.min(0, best.contrast), 100],
+              shadows: [level(plain(tones[0]!)) > PALE ? -60 : 0, 100],
+          };
     const nudged = (
         dials: Dials,
         dial: Dial & keyof Dials,

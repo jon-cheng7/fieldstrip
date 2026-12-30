@@ -49,6 +49,13 @@ const seen = (look: Look, frame: Frame): string =>
         look.still,
         look.feather,
         look.invert,
+        look.heat,
+        look.reach,
+        look.hot,
+        look.cold,
+        look.turn,
+        look.rim,
+        look.toned,
         ...GRADE.map((dial) => look[dial]),
         frame,
     ]);

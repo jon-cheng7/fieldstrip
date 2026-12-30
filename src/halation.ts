@@ -3,7 +3,7 @@
 
 import type { Size } from './frame.ts';
 import { START, type Look } from './look.ts';
-import { rampOf } from './preview.ts';
+import { lightestOf } from './preview.ts';
 import { styleOf } from './styles.ts';
 
 /** how long the sharpest size is, and how many times it halves */
@@ -34,7 +34,7 @@ export function glowInk(look: Look): Ink {
     const real = (v: number): number => v ** 2.2;
     // black and white film glows in its own lightest ink, until you choose a colour
     if (look.hue === START.hue && style.oneLayer) {
-        const [r = 1, g = 1, b = 1] = rampOf(style).slice(-3);
+        const [r = 1, g = 1, b = 1] = lightestOf(style, look);
         return [real(r) * 0.5, real(g) * 0.5, real(b) * 0.5];
     }
     const [r, g, b] = wheel(look.hue);

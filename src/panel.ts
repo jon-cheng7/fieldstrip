@@ -72,7 +72,8 @@ export interface Panel {
     hold(part: PartName | null): void;
     describe(photo: Photo): void;
     wear(finish: FinishName): void;
-    chart(look: Look, tones: Uint32Array): void;
+    /** `middle` is the photo's middle tone */
+    chart(look: Look, tones: Uint32Array, middle: number): void;
 }
 
 interface Control {
@@ -187,7 +188,10 @@ function fileName(name: string): HTMLElement {
     return node;
 }
 
-/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `skin` picks the skin, `balance` finds the white balance, `dropper` picks colours, which `only` shows; `sun` puts the flare on a light; `glide` moves the sliders to a look */
+/** the tint Solarise starts from */
+const COPPER = '#d0804a';
+
+/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `skin` picks the skin, `balance` finds the white balance, `dropper` picks colours, which `only` shows; `sun` puts the flare on a light; `flame` picks what Burn burns; `glide` moves the sliders to a look */
 export function buildPanel(
     parts: HTMLElement,
     cards: HTMLElement,
@@ -202,6 +206,7 @@ export function buildPanel(
     only: (swatch: Swatch | null) => void,
     sun: HTMLButtonElement,
     prism: HTMLButtonElement,
+    flame: HTMLButtonElement,
     glide: (part: Partial<Look>) => void,
     slots: Slots,
 ): Panel {
@@ -327,10 +332,62 @@ export function buildPanel(
         [3, 4, 5, 6, 8, 12].map((n) => [n, String(n)]),
         (value) => change({ prismSlices: value }, true),
     );
+    const burning = [
+        slider('Spread', 'reach', 0, change),
+        slider('Hot', 'hot', -100, change),
+        slider('Cold', 'cold', -100, change),
+    ];
+    const burn = el(
+        'div',
+        '',
+        el('div', 'fs-title-row', el('h3', 'fs-sub', 'Heat'), flame),
+        ...burning.map((c) => c.node),
+    );
+    const toned = el('input', 'fs-btn fs-ink');
+    toned.type = 'color';
+    toned.title = 'Tint';
+    toned.setAttribute('aria-label', toned.title);
+    // the picker opens on the colour it has, and white would tint nothing
+    toned.addEventListener('click', () => {
+        if (untone.disabled) change({ toned: COPPER }, true);
+    });
+    toned.addEventListener('input', () =>
+        change({ toned: toned.value }, false),
+    );
+    toned.addEventListener('change', () =>
+        change({ toned: toned.value }, true),
+    );
+    const untone = clearKey('Clear tint', () => change({ toned: null }, true));
+    const turning = [
+        slider('Turn', 'turn', -100, change),
+        slider('Glow', 'rim', 0, change),
+    ];
+    const solar = el(
+        'div',
+        '',
+        ...turning.map((c) => c.node),
+        el('div', 'fs-title-row', el('h3', 'fs-sub', 'Tint'), toned, untone),
+    );
     const controls: Record<Exclude<PartName, 'body'>, Control[]> = {
         filter: [
             slider('Shift', 'shift', -100, change),
             slider('Strength', 'strength', 0, change),
+            {
+                node: burn,
+                sync: (look) => {
+                    burn.hidden = look.style !== 'burn';
+                    for (const c of burning) c.sync(look);
+                },
+            },
+            {
+                node: solar,
+                sync: (look) => {
+                    solar.hidden = look.style !== 'solarise';
+                    for (const c of turning) c.sync(look);
+                    toned.value = look.toned ?? '#ffffff';
+                    untone.disabled = look.toned === null;
+                },
+            },
         ],
         lens: [
             heading('Light'),
@@ -622,7 +679,17 @@ export function buildPanel(
     const menus: Record<PartName, HTMLElement> = {
         filter: section(
             'Filter',
-            ['shift', 'strength'],
+            [
+                'shift',
+                'strength',
+                'heat',
+                'reach',
+                'hot',
+                'cold',
+                'turn',
+                'rim',
+                'toned',
+            ],
             change,
             cards,
             styleBody,
@@ -809,13 +876,13 @@ export function buildPanel(
                 ]),
             );
         },
-        chart: (look, tones) => {
+        chart: (look, tones, middle) => {
             // one huge tone shouldn't flatten all the others
             const tallest = [...tones].sort((a, b) => b - a)[2] || 1;
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             tones.forEach((count, i) => {
                 const tall = Math.round(Math.min(1, count / tallest) * 27) * 2;
-                ctx.fillStyle = toneColour(look, i / (TONES - 1));
+                ctx.fillStyle = toneColour(look, i / (TONES - 1), middle);
                 ctx.fillRect(i * 4, 58 - tall, 3, tall);
                 ctx.fillRect(i * 4, 62, 4, 10);
             });

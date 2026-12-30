@@ -75,6 +75,8 @@ uniform vec3 uWhite;
 uniform float uSharpen;
 uniform float uMore;
 uniform vec2 uLevels;
+// the same for a film, which may take the light as it is
+uniform vec2 uFilmLevels;
 
 uniform float uShift;
 uniform float uStrength;
@@ -82,6 +84,12 @@ uniform float uKeep;
 uniform float uKeepReds;
 // 1 when the style is a real film, looked up in uFilm
 uniform float uIsFilm;
+// for Solarise: how brightly outlines glow, none at 0, and the tone they glow at;
+// then how far apart the tones either side of one are, in photo pixels
+uniform vec2 uRim;
+uniform float uApart;
+// and how far round a place counts towards it being among leaves
+uniform float uAmong;
 
 const int MOST = MOST_SWATCHES;
 // changes to single colours: each one in OKLab with its range, then its turn, saturation and lightness
@@ -817,8 +825,8 @@ vec3 lit(vec3 c, float relief) {
     return fitted(grey * times, (c - grey) * min(times, pow(times, 0.25)));
 }
 
-// a place in the photo with its light and colours done, and its tone last.
-vec4 tuned(vec3 c, vec2 lies, vec2 speck) {
+// a place's colour with its haze and light done
+vec3 lightened(vec3 c, vec2 lies) {
     if (uDehaze != 0.0) {
         vec2 veil = smoothly(uVeil, source(lies), 0.0).rg;
         float thick = clamp(luma(c) * veil.x + veil.y, 0.0, 1.0);
@@ -826,19 +834,68 @@ vec4 tuned(vec3 c, vec2 lies, vec2 speck) {
         c = clamp(uAir + (c - uAir) * times, 0.0, 1.0);
     }
 
-    c = lit(c, uDepth != 0.0 ? smoothly(uRelief, source(lies), 0.0).r * uDepth : 0.0);
+    return lit(c, uDepth != 0.0 ? smoothly(uRelief, source(lies), 0.0).r * uDepth : 0.0);
+}
 
-    float tone = clamp((luma(c) - uLevels.x) / (uLevels.y - uLevels.x), 0.0, 1.0);
+float levelled(vec3 c) {
+    return clamp((luma(c) - uLevels.x) / (uLevels.y - uLevels.x), 0.0, 1.0);
+}
+
+// the photo round a place, softened over so many of its pixels
+vec3 roundAt(vec2 lies, float far) {
+    // smoothed, each size of the photo spreads about 0.76 of its own pixels
+    float size = max(0.0, log2(far * 1.5 * float(textureSize(uPhoto, 0).x) / uSize.x));
+    vec2 at = source(clamp(lies, vec2(0.0), uSize));
+    float below = floor(size);
+    return mix(smoothly(uPhoto, at, below), smoothly(uPhoto, at, below + 1.0), size - below);
+}
+
+float toneRound(vec2 lies) {
+    lies = clamp(lies, vec2(0.0), uSize);
+    return clamp(levelled(lightened(roundAt(lies, uApart), lies)) + uShift, 0.0, 1.0);
+}
+
+// how much a place is among leaves; matches leavesOf() in solarise.ts
+float leafAt(vec2 lies) {
+    vec3 c = roundAt(lies, uAmong);
+    float most = max(c.r, max(c.g, c.b)) + 0.02;
+    vec3 own = roundAt(lies, uApart);
+    return smoothstep(0.0, 0.12, (c.g - c.b) / most)
+        * smoothstep(-0.02, 0.06, (c.g - c.r) / most)
+        * smoothstep(-0.14, -0.04, (own.g - own.r) / (max(own.r, own.g) + 0.02));
+}
+
+// how brightly a place's outline glows; matches rimsOf() in solarise.ts
+float rimAt(vec2 lies) {
+    float steep = length(vec2(
+        toneRound(lies + vec2(uApart, 0.0)) - toneRound(lies - vec2(uApart, 0.0)),
+        toneRound(lies + vec2(0.0, uApart)) - toneRound(lies - vec2(0.0, uApart))
+    ));
+    float off = (toneRound(lies) - uRim.y) / max(0.05, steep * 0.7);
+    return min(1.0, exp(-off * off) * smoothstep(0.05, 0.2, steep) * uRim.x);
+}
+
+// a place in the photo with its light and colours done, and its tone last.
+vec4 tuned(vec3 c, vec2 lies, vec2 speck) {
+    c = lightened(c, lies);
+    float tone = levelled(c);
     // dust that moved would be a smear, so it waits
     float dust = uPass == 1 ? 0.0 : dustAt(tone, speck);
     float red = clamp((c.r - max(c.g, c.b)) * 3.0, 0.0, 1.0) * uKeepReds;
     if (uIsFilm > 0.5) {
         float side = float(textureSize(uFilm, 0).x);
-        vec3 lit = clamp(c + uShift + dust, 0.0, 1.0);
+        vec3 lit = clamp((c - uFilmLevels.x) / (uFilmLevels.y - uFilmLevels.x) + uShift + dust, 0.0, 1.0);
         c = mix(c + dust, textureLod(uFilm, (lit * (side - 1.0) + 0.5) / side, 0.0).rgb, uStrength);
     } else {
         // colours the style leaves alone get plain flecks
-        c = mix(c + dust, inkAt(tone + dust), (1.0 - max(uKeep, red)) * uStrength);
+        vec3 ink = inkAt(tone + dust);
+        if (uAmong > 0.0) {
+            float leaf = leafAt(lies);
+            float hushed = uRim.y * pow(clamp(tone + dust + uShift, 0.0, 1.0) * 0.5, 1.0 / 1.5);
+            ink = mix(ink, inkAt(hushed - uShift), leaf);
+            if (uRim.x > 0.0) ink += (1.0 - ink) * rimAt(lies) * (1.0 - leaf) * inkAt(uRim.y - uShift);
+        }
+        c = mix(c + dust, ink, (1.0 - max(uKeep, red)) * uStrength);
     }
 
     if (uSwatches > 0) c = recolour(clamp(c, 0.0, 1.0));

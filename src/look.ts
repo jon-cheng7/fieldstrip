@@ -41,6 +41,17 @@ export interface Look {
     /** slides the style's colours through the tones, -100 to 100 */
     shift: number;
     strength: number;
+    /** for Burn: the colour that burns, 0-255 */
+    heat: readonly [number, number, number];
+    /** how far from that colour still burns */
+    reach: number;
+    /** which way the burning colours turn round the wheel, and the cold ones */
+    hot: number;
+    cold: number;
+    /** for Solarise: moves the tone that glows, how bright the outlines are, and its tint as #rrggbb */
+    turn: number;
+    rim: number;
+    toned: string | null;
     exposure: number;
     midtones: number;
     contrast: number;
@@ -171,6 +182,14 @@ export const START: Look = {
     style: 'original',
     shift: 0,
     strength: 100,
+    // sunlit skin, which takes in reds and oranges
+    heat: [206, 120, 82],
+    reach: 60,
+    hot: 0,
+    cold: 0,
+    turn: 0,
+    rim: 75,
+    toned: null,
     exposure: 0,
     midtones: 0,
     contrast: 0,

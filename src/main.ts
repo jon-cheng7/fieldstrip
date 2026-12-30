@@ -5,6 +5,9 @@ import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './style.css';
 import { AUTO, meter, type Spot } from './auto.ts';
+import { grab } from './grab.ts';
+import { isGrey } from './burn.ts';
+import { ORIGINAL } from './styles.ts';
 import { bent, carried, FLAT, isNear } from './bend.ts';
 import { BARE, matOf, reshaped } from './border.ts';
 import { button, el } from './dom.ts';
@@ -94,8 +97,12 @@ let aiming: {
     to: Look;
     next: number;
 } | null = null;
+/** while the Grab tool has hold of a spot: the look before, and what it does to the sliders */
+let held: { from: Look; to: ReturnType<typeof grab> } | null = null;
 /** while a colour is being picked: the photo as it looks before any swatch or grading */
 let picking: ImageData | null = null;
+/** while Burn's ring is out: the photo before any style, and the colour that burned before */
+let heating: { image: ImageData; from: Look['heat'] } | null = null;
 /** while a white balance is being picked: the photo before any, and the look to go back to */
 let balancing: { image: ImageData; from: Look } | null = null;
 /** the swatch whose reach is on show, with everything else greyed */
@@ -142,6 +149,7 @@ const stage = buildStage({
         if (!done) panel.sync(look);
     },
     drawn: () => panel.drawn(),
+    grabbed: (spot, up, done) => pull(spot, up, done),
     moved: (by, done) => {
         if (inHand !== null) shove(inHand, by, done);
     },
@@ -396,6 +404,31 @@ const panel = buildPanel(
         },
         drop: (kept) => change(kept ? {} : { prismAt: clearFrom }, true),
     }),
+    buildRing(icon('flame'), 'Drag onto what should burn', 'fs-picker', {
+        press: () => stage.say('Drag it onto what should burn.'),
+        lift: () => {
+            land();
+            const { sample, stage: small } = straight();
+            const plain = { ...ungraded(look), style: ORIGINAL.id };
+            const { image } = paint(sample, photo.levels, plain, small);
+            heating = { image, from: look.heat };
+        },
+        move: (x, y) => {
+            if (!heating) return null;
+            const spot = stage.spot(x, y, PICK);
+            const at = spot && colourIn(heating.image, spot);
+            const grey = at !== null && isGrey(at);
+            stage.say(grey ? "That's too grey to burn." : '');
+            change({ heat: at && !grey ? at : heating.from }, false);
+            return at && cssOf(at);
+        },
+        drop: (kept) => {
+            if (!heating) return;
+            const { from } = heating;
+            heating = null;
+            change(kept ? {} : { heat: from }, true);
+        },
+    }),
     (part) => {
         land();
         glide({ ...look, ...part });
@@ -411,7 +444,7 @@ async function suit(): Promise<void> {
     const faces = await facesIn(as, was);
     clearTimeout(slow);
     // whatever was done meanwhile matters more
-    const busy = aiming || gliding || balancing;
+    const busy = aiming || gliding || balancing || heating;
     if (busy || look !== now || frame !== was || straight() !== as) return;
     const to = { ...now, ...meter(as, was, now, faces)() };
     const still = AUTO.every((dial) => to[dial] === now[dial]);
@@ -530,7 +563,7 @@ function redraw(): void {
             ungraded(look),
             photo.stage,
         );
-        panel.chart(look, tones);
+        panel.chart(look, tones, photo.levels.middle);
     });
 }
 
@@ -1106,6 +1139,41 @@ const exportDrop = buildDrop(
     save.nodes,
     save.sync,
 );
+
+/** the Grab tool's drag */
+function pull(spot: Spot, up: number | null, done: boolean): void {
+    if (!held) {
+        land();
+        held = { from: look, to: grab(straight(), look, spot) };
+    }
+    const { from, to } = held;
+    if (done) held = null;
+    if (up === null) {
+        stage.say('');
+        look = from;
+        sync();
+        redraw();
+        return;
+    }
+    const now = to(up);
+    const words = (
+        [
+            ['Shadows', 'shadows'],
+            ['Midtones', 'midtones'],
+            ['Highlights', 'highlights'],
+        ] as const
+    )
+        .filter(([, dial]) => now[dial] !== from[dial])
+        .map(([name, dial]) => `${name} ${now[dial]}`.replace('-', '−'));
+    stage.say(words.join(', '));
+    look = { ...from, ...now };
+    if (done && words.length) settle(['Grab', up > 0 ? 'lighter' : 'darker']);
+    else {
+        panel.sync(look);
+        camera.sync(look);
+    }
+    redraw();
+}
 
 function compare(way: CompareWay | null): void {
     land();

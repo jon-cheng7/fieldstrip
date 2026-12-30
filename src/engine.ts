@@ -5,7 +5,7 @@ import { bendOf } from './bend.ts';
 import { BARE, inkOf, matOf } from './border.ts';
 import { CRYSTAL, PATCH, TONE_STEPS } from './grain.ts';
 import { depthOf, reliefOf } from './clarity.ts';
-import { SIDE, tableOf, type Film } from './films.ts';
+import { sideOf, tableOf } from './films.ts';
 import { framed, photoBox, type Frame, type Size } from './frame.ts';
 import {
     floorOf,
@@ -34,7 +34,8 @@ import { halved, type Deep } from './raw.ts';
 import { MOST, pack } from './recolour.ts';
 import { splitOf, splitReach, SPLITS } from './split.ts';
 import { streakOf } from './streak.ts';
-import { ORIGINAL, styleOf } from './styles.ts';
+import { AMONG, APART, rimOf, turnOf } from './solarise.ts';
+import { ORIGINAL, ownLight, styleOf } from './styles.ts';
 import { keptOf } from './subject.ts';
 
 /** the part of the framed picture on show */
@@ -152,11 +153,18 @@ export function settingsOf(
         uSharpen: (look?.sharpen ?? 0) / 100,
         uMore: (look?.saturation ?? 0) / 100,
         uLevels: [levels.low, levels.high],
+        uFilmLevels: ownLight(style) ? [0, 1] : [levels.low, levels.high],
         uShift: (look?.shift ?? 0) / 200,
         uStrength: (look?.strength ?? 0) / 100,
         uKeep: style.keep,
         uKeepReds: style.keepReds,
         uIsFilm: style.film ? 1 : 0,
+        uRim:
+            look && style.solar
+                ? [rimOf(look), turnOf(look, levels.middle)]
+                : [0, 0],
+        uApart: long * APART,
+        uAmong: style.solar ? long * AMONG : 0,
         uAmount: (look?.amount ?? 0) / 100,
         uRough: film ? look.roughness / 100 : 0,
         uStray: film && !style.oneLayer ? look.colour / 160 : 0,
@@ -197,9 +205,9 @@ export function buildEngine(
         /** the settings it was gathered with */
         as: string;
     };
-    let heldRamp = '';
+    let heldRamp: Float32Array | null = null;
     let filmTexture: WebGLTexture;
-    let heldFilm: Film | null = null;
+    let heldFilm: Uint8Array | null = null;
     let relief: { texture: WebGLTexture; image: Subject['full'] | null };
     let veil: typeof relief;
     let hasGrain = false;
@@ -269,7 +277,7 @@ export function buildEngine(
             pixels: null,
             as: '',
         };
-        heldRamp = '';
+        heldRamp = null;
         filmTexture = gl.createTexture();
         heldFilm = null;
         relief = { texture: gl.createTexture(), image: null };
@@ -514,11 +522,12 @@ export function buildEngine(
         veil.image = image;
     }
 
-    function holdRamp(look: Look | null): void {
+    function holdRamp(look: Look | null, middle: number): void {
         flat(1, rampTexture);
         const style = look ? styleOf(look.style) : ORIGINAL;
-        if (heldRamp === style.id) return;
-        const inks = Uint8Array.from(rampOf(style), (v) => Math.round(v * 255));
+        const ramp = rampOf(style, look ?? START, middle);
+        if (heldRamp === ramp) return;
+        const inks = Uint8Array.from(ramp, (v) => Math.round(v * 255));
         gl.texImage2D(
             gl.TEXTURE_2D,
             0,
@@ -530,33 +539,34 @@ export function buildEngine(
             gl.UNSIGNED_BYTE,
             inks,
         );
-        heldRamp = style.id;
+        heldRamp = ramp;
     }
 
-    function holdFilm(film: Film): void {
+    function holdFilm(table: Uint8Array<ArrayBuffer>): void {
         gl.activeTexture(gl.TEXTURE4);
         gl.bindTexture(gl.TEXTURE_3D, filmTexture);
-        if (heldFilm === film) return;
+        if (heldFilm === table) return;
+        const side = sideOf(table);
         gl.texImage3D(
             gl.TEXTURE_3D,
             0,
             gl.RGB8,
-            SIDE,
-            SIDE,
-            SIDE,
+            side,
+            side,
+            side,
             0,
             gl.RGB,
             gl.UNSIGNED_BYTE,
-            tableOf(film),
+            table,
         );
-        for (const side of [
+        for (const edge of [
             gl.TEXTURE_WRAP_S,
             gl.TEXTURE_WRAP_T,
             gl.TEXTURE_WRAP_R,
         ])
-            gl.texParameteri(gl.TEXTURE_3D, side, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_3D, edge, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        heldFilm = film;
+        heldFilm = table;
     }
 
     const put = (settings: Settings): void => {
@@ -751,9 +761,9 @@ export function buildEngine(
             !!subject.live,
             subject.live ? null : (subject.deep ?? null),
         );
-        holdRamp(look);
+        holdRamp(look, subject.levels.middle);
         const film = look && styleOf(look.style).film;
-        if (film) holdFilm(film);
+        if (film) holdFilm(tableOf(film, look));
         const oily = look !== null && !only && look.oilOn && look.oil > 0;
         if (look?.clarity || oily) holdRelief(subject.stage);
         gl.uniform3f(

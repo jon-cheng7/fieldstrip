@@ -52,6 +52,7 @@ Shrinking a photo averages its grain away. Click the photo to see the grain at i
 - **Zoom**, below it, works two ways. Point at it, or tap it, to open them beside it. Hold Z to borrow it
     - **Scrub:** drag right to zoom in and left to zoom out, about the spot you grabbed
     - **Box:** drag a box round something to fill the stage with it
+- **Grab**, below that, changes the light where you point. Drag up on the photo to lighten tones like the one you're on, or down to darken them. Dark ones move Shadows, light ones Highlights and those between Midtones. Hold G to borrow it
 - **The zoom button:** shows the size now. Click it, or the photo, for true size and back
 
 While the camera's body is in hand, the photo stays fitted for cropping.
@@ -144,7 +145,7 @@ It comes after the style and any selective colour, so it works with both.
 
 **Skin**, beside the dropper, finds the skin in the photo and adds it as a swatch, a little lighter and less orange, and more gently on deeper skin. The sliders are there to change it. It goes by colour alone, inside the crop, so sand or wood can fool it: use the dropper then, or for a second person with other skin.
 
-**Auto**, beside the tone chart, moves the sliders to suit your photo and its style, then leaves them to you: exposure, midtones, highlights, shadows, contrast, saturation, shift, temp and tint. One undo puts them all back. It goes by what's inside the crop.
+**Auto**, beside the tone chart, moves the sliders to suit your photo and its style, then leaves them to you: exposure, midtones, highlights, shadows, contrast, saturation, shift, temp and tint. One undo puts them all back. It goes by what's inside the crop. A flat, hazy photo gets its deep blacks back, and a RAW more so than a finished JPEG, which may be faded on purpose.
 
 It looks for faces first, and lights the photo for them. Only faces too dark or too bright for anyone's skin move far, so deep skin stays deep and pale skin stays pale. Then it takes out some of any colour cast, judging by skin and by whatever is grey, but leaves candlelight and sunsets warm. A photo that's fine already hardly changes.
 
@@ -154,12 +155,30 @@ Press it to go by the whole picture, or drag its ring onto your subject. The pho
 
 - Thermal, Koi and Heron go for the balance of light and dark in the picture each came from, such as Koi's mostly black water
 - Every other style goes for well-lit faces, or a well-exposed photo when there are none
-- Highlights only ever come down and shadows only ever go up, as they do on most finished photos
+- Highlights only ever come down and shadows only go up, as they do on most finished photos, unless a hazy photo's blacks need deepening
 - A subject goes to a good middle brightness. In Koi and Heron it goes bright, like the fish and the bird; in Thermal, black if it's dark and red if it's bright
+
+## Burn
+
+Burn sets one colour on fire and turns everything grey or pale cold. It starts on skin and reds. Other strong colours, such as green leaves, stay themselves but go deeper.
+
+- **Heat:** drag the flame onto whatever should burn. It goes by colour, so anything else that colour burns too
+- **Spread:** how far from that colour still burns. Turn it down to burn only the strongest
+- **Hot, Cold:** turn the burning colours or the cold ones round the wheel, such as red to magenta, or violet to teal
+
+## Solarise
+
+Solarise is after prints that were flashed with light while they developed. The lightest parts fall to black, the middle tones glow, and so do the outlines. Leaves are kept quiet, going by their colour, or they'd be all outlines. Anything else that green is quieter too.
+
+- **Turn:** which tone glows. It starts from the photo's own middle one. Turn it down for more black, or up to keep more as it was
+- **Glow:** how bright the outlines are
+- **Tint:** a colour for whatever glows; black stays black
 
 ## Films
 
 Flamingo is after infrared film, which turned leaves pink. A photo has no infrared in it, so it's guessed from how leafy a colour looks, and anything else that green turns pink too.
+
+Turquoise is after LomoChrome Turquoise, which turned blue skies orange and warm colours blue, fair skin included. It's matched by eye to photos taken on it.
 
 Portra, Kodachrome, Phoenix and Lomo Purple are real films, by their colours; grain and halation are yours to add. Shift works as exposure on them.
 
@@ -200,11 +219,14 @@ pnpm dev
 - `src/panel.ts`: the tone chart and the menu for each camera part
 - `src/grip.ts`: the grip that pulls the menu shut
 - `src/look.ts`: every setting, and where each one starts
+- `src/solarise.ts`: Solarise's tones, and where its outlines glow
+- `src/burn.ts`: Burn's two lists of colours, to edit by hand, and what decides between them
 - `src/styles.ts`: the styles, as lists of tones and colours to edit by hand
 - `src/engine.ts`: develops the photo on the graphics card
 - `src/develop.glsl`: what the graphics card does to each pixel
 - `src/glow.ts`: the glow pad
 - `src/auto.ts`: finds where Auto should move the sliders
+- `src/grab.ts`: which sliders the Grab tool moves
 - `src/meter.ts`: the button with a ring that drags off it, for Auto and for picking colours
 - `src/swatches.ts`: the colours picked off the photo, and their sliders
 - `src/skin.ts`: finds the skin in a photo
@@ -213,6 +235,7 @@ pnpm dev
 - `src/shaker.ts`: the long exposure pad
 - `src/subject.ts`: the subject's ellipse, its feather and how it's dragged
 - `src/infrared.ts`: Flamingo's colours
+- `src/turquoise.ts`: Turquoise's colours
 - `src/split.ts`: the colour split, and its small copy for the thumbnails
 - `src/splitter.ts`: the colour split pad
 - `src/flare.ts`: the lens flare

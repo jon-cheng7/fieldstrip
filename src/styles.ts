@@ -18,8 +18,10 @@ export interface Style {
     keepReds: number;
     /** black and white film has one layer, so its grain has no colour */
     oneLayer?: boolean;
-    /** a film, which turns every colour into another; it has no stops */
+    /** a film, which turns every colour into another; it has no stops. Burn works like one */
     film?: Film;
+    /** its colours are worked out from the look and the photo, so it has no stops, and its outlines glow */
+    solar?: boolean;
     /** for Auto: the settings that suit a well-exposed photo, when they are not all 0 */
     best?: Partial<Record<Dial, number>>;
 }
@@ -92,6 +94,23 @@ export const STYLES: Style[] = [
         subject: [92],
         keep: 0,
         keepReds: 0.8,
+    },
+    {
+        id: 'burn',
+        name: 'Burn',
+        stops: [],
+        keep: 0,
+        keepReds: 0,
+        film: 'burn',
+    },
+    {
+        id: 'solarise',
+        name: 'Solarise',
+        stops: [],
+        keep: 0,
+        keepReds: 0,
+        oneLayer: true,
+        solar: true,
     },
     {
         id: 'umbrella',
@@ -180,6 +199,14 @@ export const STYLES: Style[] = [
         keepReds: 0,
         film: 'purple',
     },
+    {
+        id: 'turquoise',
+        name: 'Turquoise',
+        stops: [],
+        keep: 0,
+        keepReds: 0,
+        film: 'turquoise',
+    },
 ];
 
 export const styleOf = (id: string): Style =>
@@ -187,4 +214,4 @@ export const styleOf = (id: string): Style =>
 
 /** it takes the photo's light as it is, where the others stretch it to fit their colours */
 export const ownLight = (style: Style): boolean =>
-    style === ORIGINAL || !!style.film;
+    style === ORIGINAL || (!!style.film && style.film !== 'burn');

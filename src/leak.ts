@@ -4,7 +4,7 @@
 import type { Size } from './frame.ts';
 import { wheel, type Ink } from './halation.ts';
 import type { Look } from './look.ts';
-import { rampOf } from './preview.ts';
+import { lightestOf } from './preview.ts';
 import { styleOf } from './styles.ts';
 
 /** a leak's usual colour, in degrees round the wheel */
@@ -43,7 +43,7 @@ function inkOf(look: Look): Ink {
     const real = (v: number): number => v ** 2.2;
     // black and white film can only go pale, until you choose a colour
     if (look.leakHue === 0 && style.oneLayer) {
-        const [r = 1, g = 1, b = 1] = rampOf(style).slice(-3);
+        const [r = 1, g = 1, b = 1] = lightestOf(style, look);
         return [real(r) * 0.6, real(g) * 0.6, real(b) * 0.6];
     }
     const [r, g, b] = wheel((WARM + look.leakHue * 1.8 + 360) % 360);

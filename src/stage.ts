@@ -93,6 +93,8 @@ export interface StageHears {
     subject(part: Partial<Look>, done: boolean): void;
     /** an ellipse is drawn, or given up */
     drawn(): void;
+    /** a spot of the photo was dragged this far up, in css pixels; null when it was given up */
+    grabbed(spot: Spot, up: number | null, done: boolean): void;
     /** a trichrome's shot was dragged this far, in photo pixels; null when it was given up */
     moved(by: Point | null, done: boolean): void;
 }
@@ -106,6 +108,7 @@ type Drag =
     | { kind: 'bend'; x: number; y: number; from: Frame }
     | { kind: 'shot'; x: number; y: number }
     | { kind: 'draw'; x: number; y: number; was: Oval | null }
+    | { kind: 'grab'; x: number; y: number; spot: Spot }
     | {
           kind: 'subject';
           x: number;
@@ -140,6 +143,8 @@ const degrees = (radians: number): number => (radians * 180) / Math.PI;
 
 /** between the original and the edits, side by side, in css pixels; matches .fs-before */
 const GAP = 12;
+/** how much of the photo the Grab tool takes hold of, in css pixels from the pointer */
+const HANDFUL = 8;
 /** how close to the crop's edge counts as holding it, in css pixels */
 const GRIP = 18;
 /** the same for the subject's ellipse */
@@ -616,6 +621,17 @@ export function buildStage(hears: StageHears): Stage {
         };
     }
 
+    /** a round patch of the photo under a point on the page; null when it's off the picture */
+    function spotAt(x: number, y: number, reach: number): Spot | null {
+        const at = under(x, y);
+        const { width, height } = framed(size, frame);
+        if (at.x < 0 || at.y < 0 || at.x > width || at.y > height) return null;
+        const edge = canvas.getBoundingClientRect();
+        if (x < edge.left || x > edge.right) return null;
+        if (y < edge.top || y > edge.bottom) return null;
+        return { ...onPhoto(x, y), reach: reach * sharpness() * view.scale };
+    }
+
     /** how far a drag has gone, in photo pixels */
     function across(from: Point, x: number, y: number): Point {
         const [one, two] = [onPhoto(from.x, from.y), onPhoto(x, y)];
@@ -638,7 +654,7 @@ export function buildStage(hears: StageHears): Stage {
 
     /** what of the subject is under a point on the page */
     function gripOf(x: number, y: number): Grip | null {
-        if (!marked?.still || borrowed || zooming()) return null;
+        if (!marked?.still || borrowed || zooming() || grabbing()) return null;
         return gripAt(
             lying(size, frame, marked.still),
             marked.feather,
@@ -685,7 +701,8 @@ export function buildStage(hears: StageHears): Stage {
 
     /** which of the diopter's marks is under a point on the page */
     function markAt(x: number, y: number): 'point' | 'handle' | null {
-        if (!halved || halves.hidden || borrowed || zooming()) return null;
+        if (!halved || halves.hidden || borrowed || zooming() || grabbing())
+            return null;
         const step = view.scale * sharpness();
         const at = under(x, y);
         const on = pointOf(halved);
@@ -735,6 +752,8 @@ export function buildStage(hears: StageHears): Stage {
     }
 
     const zooming = (): boolean => !framing && (borrowed ?? tool) === 'zoom';
+    const grabbing = (): boolean =>
+        !framing && !moving && (borrowed ?? tool) === 'grab';
 
     function syncTool(): void {
         tools.press(borrowed ?? tool, way);
@@ -742,6 +761,7 @@ export function buildStage(hears: StageHears): Stage {
         if (drag) return;
         node.classList.toggle('fs-scrubbing', zooming() && way === 'scrub');
         node.classList.toggle('fs-boxing', zooming() && way === 'box');
+        node.classList.toggle('fs-toning', grabbing());
     }
 
     function begin(e: PointerEvent): Drag | null {
@@ -777,6 +797,10 @@ export function buildStage(hears: StageHears): Stage {
         if (levelling) return { kind: 'line', x, y };
         if (framing)
             return side ? { kind: 'crop', x, y, from: frame, side } : null;
+        if (grabbing()) {
+            const spot = spotAt(x, y, HANDFUL);
+            return spot && { kind: 'grab', x, y, spot };
+        }
         const grip = gripOf(x, y);
         if (grip && marked?.still) {
             const { still, feather } = marked;
@@ -915,6 +939,9 @@ export function buildStage(hears: StageHears): Stage {
                     false,
                 );
                 return;
+            case 'grab':
+                hears.grabbed(drag.spot, drag.y - y, false);
+                return;
             case 'point':
                 putPoint(
                     {
@@ -1011,6 +1038,10 @@ export function buildStage(hears: StageHears): Stage {
                     hears.subject(dropped ? {} : { still, feather }, true);
                 return;
             }
+            case 'grab':
+                if (moved)
+                    hears.grabbed(was.spot, dropped ? was.y - y : null, true);
+                return;
             case 'point':
                 if (moved)
                     hears.subject(dropped ? {} : { diopterAt: was.was }, true);
@@ -1054,7 +1085,10 @@ export function buildStage(hears: StageHears): Stage {
         syncTool();
     };
     const lentBy = (e: KeyboardEvent): Tool | null =>
-        e.key === ' ' ? 'pan' : e.key.toLowerCase() === 'z' ? 'zoom' : null;
+        e.key === ' '
+            ? 'pan'
+            : (({ z: 'zoom', g: 'grab' } as const)[e.key.toLowerCase()] ??
+              null);
     // caught on the way down, before a button that was clicked last can take the space
     window.addEventListener(
         'keydown',
@@ -1130,20 +1164,7 @@ export function buildStage(hears: StageHears): Stage {
         isClose: () => zoom !== null,
         zoom: () => zoom ?? fitted,
         place: (x, y) => onPhoto(x + aside(x), y),
-        spot: (from, y, reach) => {
-            const x = from + aside(from);
-            const at = under(x, y);
-            const { width, height } = framed(size, frame);
-            if (at.x < 0 || at.y < 0 || at.x > width || at.y > height)
-                return null;
-            const edge = canvas.getBoundingClientRect();
-            if (x < edge.left || x > edge.right) return null;
-            if (y < edge.top || y > edge.bottom) return null;
-            return {
-                ...onPhoto(x, y),
-                reach: reach * sharpness() * view.scale,
-            };
-        },
+        spot: (x, y, reach) => spotAt(x + aside(x), y, reach),
         toggleClose: () => {
             const picture = framed(size, frame);
             setClose(zoom === null, {

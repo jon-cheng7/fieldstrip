@@ -451,6 +451,12 @@ body {
     cursor: ew-resize;
 }
 
+/* the grab tool */
+.fs-toning .fs-photo,
+.fs-toning .fs-photo:active {
+    cursor: ns-resize;
+}
+
 /* the zoom tool, by the box */
 .fs-boxing,
 .fs-boxing .fs-photo,
@@ -1344,6 +1350,24 @@ body {
 
 .fs-pair .fs-keys {
     flex: 1;
+}
+
+.fs-ink {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    padding: 4px;
+    cursor: pointer;
+}
+
+.fs-ink::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.fs-ink::-webkit-color-swatch,
+.fs-ink::-moz-color-swatch {
+    border: 0;
+    border-radius: 0;
 }
 
 .fs-clear {

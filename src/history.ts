@@ -59,6 +59,13 @@ const NAMES: Record<keyof Look, string> = {
     graded: 'Grade strength',
     balance: 'Balance',
     blend: 'Blending',
+    heat: 'Heat',
+    reach: 'Spread',
+    hot: 'Hot',
+    cold: 'Cold',
+    turn: 'Turn',
+    rim: 'Outline glow',
+    toned: 'Solarise tint',
     streak: 'Long exposure',
     way: 'Streak direction',
     still: 'Subject',
@@ -200,6 +207,7 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
     if (key === 'swatches')
         return describeSwatches(before.look.swatches, after.look.swatches);
     if (
+        key === 'heat' ||
         key === 'leakShape' ||
         key === 'flareAt' ||
         key === 'prismAt' ||
@@ -207,7 +215,8 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
         key === 'diopterWay'
     )
         return [NAMES[key], ''];
-    if (key === 'still') return [NAMES[key], value ? '' : 'removed'];
+    if (key === 'still' || key === 'toned')
+        return [NAMES[key], value ? '' : 'removed'];
     if (typeof value === 'boolean') return [NAMES[key], value ? 'on' : 'off'];
     return [NAMES[key], String(value).replace('-', '−')];
 }
