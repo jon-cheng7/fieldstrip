@@ -1,16 +1,37 @@
 // The photo being edited: the original, and smaller copies for whatever doesn't need all of it
 
 import { el, pen } from './dom.ts';
+import type { Mix } from './frame.ts';
 import { levelsOf, type Levels } from './preview.ts';
+import {
+    inOrder,
+    mixOnto,
+    readied,
+    trimOf,
+    type Photograph,
+    type Shot,
+    type Trim,
+} from './trichrome.ts';
 
 const STAGE = 2560;
 const SAMPLE = 320;
 const THUMB = 240;
 
+/** every photo that was opened for this one. An ordinary photo has one; a trichrome's colours come from any of them */
+export interface Pool {
+    files: Photograph[];
+    /** the same ones, once they're ready to merge */
+    shots: Shot[];
+}
+
 export interface Photo {
     name: string;
-    /** null for the test card */
-    file: File | null;
+    pool: Pool;
+    /** the shots it was merged from; null for an ordinary photo */
+    mix: Mix | null;
+    trim: Trim;
+    /** what to draw in its place while a shot is being moved */
+    live: HTMLCanvasElement | null;
     /** the original's size in pixels */
     width: number;
     height: number;
@@ -40,16 +61,33 @@ function shrink(
 const pixelsOf = (canvas: HTMLCanvasElement): ImageData =>
     pen(canvas).getImageData(0, 0, canvas.width, canvas.height);
 
-function photoOf(
-    from: ImageBitmap | HTMLCanvasElement,
-    name: string,
-    file: File | null,
-): Photo {
+/** the pool's photo as a mix has it */
+export function photoOf(pool: Pool, mix: Mix | null): Photo {
+    const first = pool.files[0]!;
+    let name = first.file?.name ?? 'Test card';
+    let from = first.image;
+    let trim: Trim = {
+        left: 0,
+        top: 0,
+        width: from.width,
+        height: from.height,
+    };
+    if (mix) {
+        trim = trimOf(pool.shots, mix);
+        from = el('canvas');
+        from.width = trim.width;
+        from.height = trim.height;
+        mixOnto(from, pool.shots, mix, trim, false);
+        name = `${name.replace(/\.[^.]*$/, '')} trichrome.jpg`;
+    }
     const stage = shrink(from, STAGE);
     const sample = pixelsOf(shrink(stage, SAMPLE));
     return {
         name,
-        file,
+        pool,
+        mix,
+        trim,
+        live: null,
         width: from.width,
         height: from.height,
         full: from,
@@ -60,13 +98,69 @@ function photoOf(
     };
 }
 
-/** throws when the browser can't read the file */
-export async function openPhoto(file: File): Promise<Photo> {
-    return photoOf(await createImageBitmap(file), file.name, file);
+/** gives a pool's memory back at once */
+export function letGo({ files }: Pool): void {
+    for (const { image } of files)
+        if (image instanceof ImageBitmap) image.close();
 }
 
+/** gets every photo in the pool ready to merge */
+function ready(pool: Pool): void {
+    for (const photograph of pool.files.slice(pool.shots.length))
+        pool.shots.push(readied(photograph, pool.files[0]!));
+}
+
+/** opens a pool's files, in order; throws when the browser can't read one, or they aren't the same shape */
+export async function openPool(files: (File | null)[]): Promise<Pool> {
+    const pool: Pool = { files: [], shots: [] };
+    try {
+        for (const file of files)
+            pool.files.push({
+                file,
+                image: file ? await createImageBitmap(file) : testCard(),
+            });
+        if (files.length > 1) ready(pool);
+        return pool;
+    } catch (error) {
+        letGo(pool);
+        throw error;
+    }
+}
+
+/** adds one more to a pool, and says which it is; it throws as openPool() does, leaving the pool as it was */
+export async function addTo(pool: Pool, file: File): Promise<number> {
+    const image = await createImageBitmap(file);
+    pool.files.push({ file, image });
+    try {
+        ready(pool);
+        return pool.files.length - 1;
+    } catch (error) {
+        pool.files.pop();
+        image.close();
+        throw error;
+    }
+}
+
+const layer = (shot: number): { shot: number; x: number; y: number } => ({
+    shot,
+    x: 0,
+    y: 0,
+});
+
+/** one photo, or three shots to merge */
+export async function openPhoto(files: File[]): Promise<Photo> {
+    if (files.length !== 3) return photoOf(await openPool(files), null);
+    // the green one is first, as the others are lined up with it and it's the nearest in time to both
+    const [red, green, blue] = inOrder(files);
+    const pool = await openPool([green!, red!, blue!]);
+    return photoOf(pool, [layer(1), layer(0), layer(2)]);
+}
+
+export const testPhoto = (): Photo =>
+    photoOf({ files: [{ file: null, image: testCard() }], shots: [] }, null);
+
 /** a made-up evening on the water, so there is something to play with at once */
-export function testCard(): Photo {
+function testCard(): HTMLCanvasElement {
     const canvas = el('canvas');
     canvas.width = 3000;
     canvas.height = 2000;
@@ -149,5 +243,5 @@ export function testCard(): Photo {
     ctx.lineTo(790, 800);
     ctx.stroke();
 
-    return photoOf(canvas, 'Test card', null);
+    return canvas;
 }

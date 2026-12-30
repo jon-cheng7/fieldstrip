@@ -56,6 +56,8 @@ export interface Subject {
     full: ImageBitmap | HTMLCanvasElement;
     /** a smaller copy, for when the whole photo is on show */
     stage: HTMLCanvasElement;
+    /** drawn in place of both while it's there, and changes all the time */
+    live: HTMLCanvasElement | null;
     levels: Levels;
 }
 
@@ -109,6 +111,8 @@ interface Held {
 
 type Settings = Record<string, number | [number, number]>;
 
+/** the long side a swirl's lights are gathered at */
+const LIGHTS = 1536;
 /** the biggest drawing held between passes, in pixels a side */
 const MOST_HELD = 8192;
 /** pieces this big, in pixels, when saving */
@@ -140,7 +144,7 @@ export function settingsOf(
             2 ** ((look?.exposure ?? 0) / 50 / 2.2),
         uBend: 2 ** (-(look?.midtones ?? 0) / 50) - 1,
         uSharpen: (look?.sharpen ?? 0) / 100,
-        uSaturation: 1 + (look?.saturation ?? 0) / 100,
+        uMore: (look?.saturation ?? 0) / 100,
         uLevels: [levels.low, levels.high],
         uShift: (look?.shift ?? 0) / 200,
         uStrength: (look?.strength ?? 0) / 100,
@@ -197,6 +201,16 @@ export function buildEngine(
     let heldColours: {
         texture: WebGLTexture;
         target: WebGLFramebuffer;
+        as: string;
+    };
+    /** the photo's lights as each copy in a swirl has them, already streaked */
+    let lights: {
+        /** as they were found, before they streak */
+        plain: { texture: WebGLTexture; target: WebGLFramebuffer };
+        texture: WebGLTexture;
+        target: WebGLFramebuffer;
+        size: string;
+        subject: Subject['full'] | null;
         as: string;
     };
     /** half floats keep smooth skies smooth, where they can be drawn to */
@@ -259,6 +273,17 @@ export function buildEngine(
             target: gl.createFramebuffer(),
             as: '',
         };
+        lights = {
+            plain: {
+                texture: gl.createTexture(),
+                target: gl.createFramebuffer(),
+            },
+            texture: gl.createTexture(),
+            target: gl.createFramebuffer(),
+            size: '',
+            subject: null,
+            as: '',
+        };
         deep =
             gl.getExtension('EXT_color_buffer_float') !== null ||
             gl.getExtension('EXT_color_buffer_half_float') !== null;
@@ -272,6 +297,8 @@ export function buildEngine(
             relief.texture,
             veil.texture,
             heldColours.texture,
+            lights.texture,
+            lights.plain.texture,
         ]) {
             flat(0, texture);
             for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
@@ -286,6 +313,7 @@ export function buildEngine(
         gl.uniform1i(place('uRelief'), 5);
         gl.uniform1i(place('uVeil'), 6);
         gl.uniform1i(place('uHeld'), 7);
+        gl.uniform1i(place('uLights'), 8);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         sowGrain();
     }
@@ -328,10 +356,11 @@ export function buildEngine(
     function holdPhoto(
         which: keyof typeof photos,
         image: Subject['full'],
+        changing: boolean,
     ): void {
         const held = photos[which];
         flat(0, held.texture);
-        if (held.image === image) return;
+        if (held.image === image && !changing) return;
         const most = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
         const over = Math.max(image.width, image.height) / most;
         let fits: Subject['full'] = image;
@@ -505,6 +534,99 @@ export function buildEngine(
     /** in steps of 32, so pieces saved side by side shrink the same way through the glass */
     const evened = (v: number): number => Math.ceil(v / 32 - 1e-6) * 32;
 
+    /** a texture to draw on, ready for the size given */
+    function drawOnto(
+        unit: number,
+        {
+            texture,
+            target,
+        }: { texture: WebGLTexture; target: WebGLFramebuffer },
+        width: number,
+        height: number,
+        fresh: boolean,
+        pass: number,
+    ): void {
+        flat(unit, texture);
+        if (fresh)
+            gl.texImage2D(
+                gl.TEXTURE_2D,
+                0,
+                deep ? gl.RGBA16F : gl.RGBA8,
+                width,
+                height,
+                0,
+                gl.RGBA,
+                deep ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
+                null,
+            );
+        gl.texParameteri(
+            gl.TEXTURE_2D,
+            gl.TEXTURE_MIN_FILTER,
+            gl.LINEAR_MIPMAP_LINEAR,
+        );
+        // it can't be read while it's drawn to
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        const before = gl.getParameter(
+            gl.FRAMEBUFFER_BINDING,
+        ) as WebGLFramebuffer | null;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+        gl.framebufferTexture2D(
+            gl.FRAMEBUFFER,
+            gl.COLOR_ATTACHMENT0,
+            gl.TEXTURE_2D,
+            texture,
+            0,
+        );
+        gl.viewport(0, 0, width, height);
+        gl.uniform1i(place('uPass'), pass);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, before);
+        flat(unit, texture);
+        gl.generateMipmap(gl.TEXTURE_2D);
+    }
+
+    /** gathers the whole picture's lights, the same whatever part of it is on show */
+    function holdLights(
+        subject: Subject,
+        frame: Frame,
+        look: Look,
+        lodAt: (scale: number) => number,
+    ): void {
+        const image = subject.live ?? subject.full;
+        const as = JSON.stringify([look, frame]);
+        if (!subject.live && lights.subject === image && lights.as === as) {
+            flat(8, lights.texture);
+            return;
+        }
+        const picture = framed(subject, frame);
+        const step = Math.max(
+            1,
+            Math.max(picture.width, picture.height) / LIGHTS,
+        );
+        const width = Math.ceil(picture.width / step);
+        const height = Math.ceil(picture.height / step);
+        const size = `${width} ${height}`;
+        put({
+            uCorner: [0, 0],
+            uScale: step,
+            uHigh: 0,
+            uUp: 1,
+            uPhotoLod: lodAt(step),
+            uHeldFrom: [0, 0],
+            uHeldSpan: [width * step, height * step],
+            uHeldScale: step,
+        });
+        const fresh = lights.size !== size;
+        drawOnto(7, heldColours, width, height, heldColours.as !== size, 1);
+        heldColours.as = size;
+        drawOnto(8, lights.plain, width, height, fresh, 4);
+        drawOnto(7, lights, width, height, fresh, 3);
+        flat(8, lights.texture);
+        lights.size = size;
+        lights.subject = image;
+        lights.as = as;
+    }
+
     /** draws the colours alone, as far round the view as anything moves. Every other setting must be in place */
     function holdColours(
         subject: Subject,
@@ -541,41 +663,7 @@ export function buildEngine(
         const width = Math.min(most, Math.ceil(wide / step));
         const height = Math.min(most, Math.ceil(high / step));
 
-        flat(7, heldColours.texture);
         const as = `${width} ${height}`;
-        if (heldColours.as !== as)
-            gl.texImage2D(
-                gl.TEXTURE_2D,
-                0,
-                deep ? gl.RGBA16F : gl.RGBA8,
-                width,
-                height,
-                0,
-                gl.RGBA,
-                deep ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
-                null,
-            );
-        heldColours.as = as;
-        gl.texParameteri(
-            gl.TEXTURE_2D,
-            gl.TEXTURE_MIN_FILTER,
-            gl.LINEAR_MIPMAP_LINEAR,
-        );
-        // it can't be read while it's drawn to
-        gl.bindTexture(gl.TEXTURE_2D, null);
-        const before = gl.getParameter(
-            gl.FRAMEBUFFER_BINDING,
-        ) as WebGLFramebuffer | null;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, heldColours.target);
-        gl.framebufferTexture2D(
-            gl.FRAMEBUFFER,
-            gl.COLOR_ATTACHMENT0,
-            gl.TEXTURE_2D,
-            heldColours.texture,
-            0,
-        );
-        gl.viewport(0, 0, width, height);
-        gl.uniform1i(place('uPass'), 1);
         put({
             uCorner: [x, y],
             uScale: step,
@@ -583,10 +671,8 @@ export function buildEngine(
             uUp: 1,
             uPhotoLod: lodAt(step),
         });
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, before);
-        flat(7, heldColours.texture);
-        gl.generateMipmap(gl.TEXTURE_2D);
+        drawOnto(7, heldColours, width, height, heldColours.as !== as, 1);
+        heldColours.as = as;
         gl.uniform1i(place('uPass'), 2);
         put({
             uHeldFrom: [x, y],
@@ -618,11 +704,12 @@ export function buildEngine(
         // the smaller copy will do until we need more detail than it has
         const bend = bendOf(frame.tip, subject);
         const which =
+            !subject.live &&
             view.scale <
-            (subject.width / subject.stage.width) * (bend?.most ?? 1)
+                (subject.width / subject.stage.width) * (bend?.most ?? 1)
                 ? 'full'
                 : 'stage';
-        holdPhoto(which, subject[which]);
+        holdPhoto(which, subject.live ?? subject[which], !!subject.live);
         holdRamp(look);
         const film = look && styleOf(look.style).film;
         if (film) holdFilm(film);
@@ -723,9 +810,14 @@ export function buildEngine(
                 0,
                 Math.log2((scale * photos[which].width) / subject.width),
             );
-        const glass = look && !only ? glassOf(look) : null;
+        const glass = look && !only ? glassOf(look, subject, frame) : null;
+        gl.uniform4f(place('uPrism'), ...(glass?.prism ?? [0, 0, 1, 0]));
+        gl.uniform3f(place('uSlices'), ...(glass?.slices ?? [0, 0, 0]));
+        gl.uniform4f(place('uDiopter'), ...(glass?.diopter ?? [1, 0, 0, 1]));
+        gl.uniform2f(place('uCloser'), ...(glass?.closer ?? [0, 0]));
         gl.uniform4f(place('uRibs'), ...(glass?.ribs ?? [1, 0, 1, 0]));
         gl.uniform1i(place('uSplitKind'), SPLITS[look?.splitKind ?? 'shift']);
+        gl.uniform4f(place('uSwirl'), ...(glass?.swirl ?? [0, 1, 0, 0]));
         const bends = (glass?.reach ?? 0) * long;
         const parted = look ? splitReach(look, long) : [0, 0];
         const settings: Settings = {
@@ -746,8 +838,20 @@ export function buildEngine(
             uGlowSizes: [size(GLOW[0]), size(GLOW[1])],
         };
         put(settings);
+        if (look && glass?.swirl[0]) {
+            const wide = framed(subject, frame);
+            const step = Math.max(1, long / LIGHTS);
+            put({
+                uLightsSpan: [
+                    Math.ceil(wide.width / step) * step,
+                    Math.ceil(wide.height / step) * step,
+                ],
+                uLightsScale: step,
+            });
+            holdLights(subject, frame, look, lodAt);
+        }
         // the shutter's effects come after the colours
-        if (look && (look.streak || look.split))
+        if (look && (look.streak || look.split || glass?.deep))
             holdColours(
                 subject,
                 frame,

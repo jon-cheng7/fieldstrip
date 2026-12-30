@@ -3,15 +3,41 @@
 
 import { align, greyOf, STILL, type Grey, type Shift } from './align.ts';
 import { smaller } from './clarity.ts';
-import { el, pen } from './dom.ts';
-import type { Size } from './frame.ts';
+import { el } from './dom.ts';
+import type { Mix, Size } from './frame.ts';
 
 /** the long side they're lined up at */
 const LONG = 2048;
 /** shots further apart in brightness than this were meant to be */
 const APART = 0.6;
 
+/** the three colours, in order */
+export const LAYERS = ['#f00', '#0f0', '#00f'];
+
 export class Mismatch extends Error {}
+
+/** one photo as it was opened */
+export interface Photograph {
+    /** null for the test card */
+    file: File | null;
+    image: ImageBitmap | HTMLCanvasElement;
+}
+
+/** one that's ready to be merged with others */
+export interface Shot extends Photograph {
+    /** a smaller copy, for its slot and for moving it about */
+    small: HTMLCanvasElement;
+    /** its middling brightness, 0-1 */
+    light: number;
+    /** how it lies over the first in the pool */
+    shift: Shift;
+}
+
+/** the part of the first shot that the merged photo covers, in its pixels */
+export interface Trim extends Size {
+    left: number;
+    top: number;
+}
 
 /** how to draw a shot over the green one, as a canvas transform */
 export function placed(
@@ -68,75 +94,115 @@ export function shared(
     };
 }
 
+const middling = ({ data }: Grey): number => {
+    const some = data.filter((_, i) => i % 37 === 0).sort();
+    return some[some.length >> 1] ?? 0;
+};
+
 /** how much to dim each shot so they're as bright as the darkest, or a brighter one would tint the lot */
-export function evened(greys: Grey[]): number[] {
-    const middles = greys.map(({ data }) => {
-        const some = data.filter((_, i) => i % 37 === 0).sort();
-        return some[some.length >> 1] ?? 0;
-    });
-    const least = Math.min(...middles);
-    if (least <= APART * Math.max(...middles)) return greys.map(() => 1);
-    return middles.map((v) => least / v);
+export function evened(lights: number[]): number[] {
+    const least = Math.min(...lights);
+    if (least <= APART * Math.max(...lights)) return lights.map(() => 1);
+    return lights.map((v) => least / v);
 }
 
 /** in the order they were shot, going by their numbers */
-const inOrder = (files: File[]): File[] =>
+export const inOrder = (files: File[]): File[] =>
     [...files].sort((a, b) =>
         a.name.localeCompare(b.name, undefined, { numeric: true }),
     );
 
-/** throws a Mismatch when they aren't the same shape, or something else when one can't be read */
-export async function merge(files: File[]): Promise<File> {
-    const shots: ImageBitmap[] = [];
-    try {
-        const ordered = inOrder(files);
-        for (const file of ordered) shots.push(await createImageBitmap(file));
-        const green = shots[1]!;
-        const shape = green.width / green.height;
-        if (shots.some((s) => Math.abs(s.width / s.height / shape - 1) > 0.005))
-            throw new Mismatch();
-
-        const greys = shots.map((shot) => greyOf(smaller(shot, LONG)));
-        const middle = greys[1]!;
-        const layers = shots.map((size, i) => {
-            const grey = greys[i]!;
-            const alike =
-                grey.width === middle.width && grey.height === middle.height;
-            const shift = i === 1 || !alike ? STILL : align(middle, grey);
-            return { size, how: placed(shift, size, green) };
-        });
-        const { left, top, width, height } = shared(layers, green);
-        const light = evened(greys);
-
-        const canvas = el('canvas');
-        const layer = el('canvas');
-        canvas.width = layer.width = width;
-        canvas.height = layer.height = height;
-        const ctx = pen(canvas);
-        const under = pen(layer);
-        ctx.fillRect(0, 0, width, height);
-        ctx.globalCompositeOperation = 'lighter';
-        under.imageSmoothingQuality = 'high';
-        layers.forEach(({ how }, i) => {
-            under.setTransform(1, 0, 0, 1, 0, 0);
-            under.globalCompositeOperation = 'source-over';
-            const tint = [0, 0, 0];
-            tint[i] = Math.round(light[i]! * 255);
-            under.fillStyle = `rgb(${tint.join(' ')})`;
-            under.fillRect(0, 0, width, height);
-            under.globalCompositeOperation = 'multiply';
-            const [a, b, c, d, e, f] = how;
-            under.setTransform(a, b, c, d, e - left, f - top);
-            under.drawImage(shots[i]!, 0, 0);
-            ctx.drawImage(layer, 0, 0);
-        });
-        const blob = await new Promise<Blob | null>((done) =>
-            canvas.toBlob(done, 'image/jpeg', 1),
-        );
-        if (!blob) throw new Error('no room to merge');
-        const name = ordered[0]!.name.replace(/\.[^.]*$/, '');
-        return new File([blob], `${name} trichrome.jpg`, { type: blob.type });
-    } finally {
-        for (const shot of shots) shot.close();
+/** gets a photo ready to merge, lined up with the first; throws a Mismatch when they aren't the same shape */
+export function readied({ file, image }: Photograph, first: Photograph): Shot {
+    const shape = first.image.width / first.image.height;
+    if (Math.abs(image.width / image.height / shape - 1) > 0.005)
+        throw new Mismatch();
+    const pixels = smaller(image, LONG);
+    const grey = greyOf(pixels);
+    const small = el('canvas');
+    small.width = pixels.width;
+    small.height = pixels.height;
+    small.getContext('2d')?.putImageData(pixels, 0, 0);
+    let shift = STILL;
+    if (image !== first.image) {
+        const under = greyOf(smaller(first.image, LONG));
+        if (under.width === grey.width && under.height === grey.height)
+            shift = align(under, grey);
     }
+    return { file, image, small, light: middling(grey), shift };
+}
+
+/** each colour in use, with how its shot is drawn over the first */
+function laid(
+    pool: readonly Shot[],
+    mix: Mix,
+): { slot: number; shot: Shot; how: ReturnType<typeof placed> }[] {
+    const first = pool[0]!.image;
+    const long = Math.max(first.width, first.height);
+    return mix.flatMap((layer, slot) => {
+        const shot = layer && pool[layer.shot];
+        if (!shot) return [];
+        const how = placed(shot.shift, shot.image, first);
+        how[4] += layer.x * long;
+        how[5] += layer.y * long;
+        return [{ slot, shot, how }];
+    });
+}
+
+export const trimOf = (pool: readonly Shot[], mix: Mix): Trim =>
+    shared(
+        laid(pool, mix).map(({ shot, how }) => ({ size: shot.image, how })),
+        pool[0]!.image,
+    );
+
+/** merges the shots onto a canvas that covers the trim, whatever its size; `quick` is for while one is being moved */
+export function mixOnto(
+    canvas: HTMLCanvasElement,
+    pool: readonly Shot[],
+    mix: Mix,
+    trim: Trim,
+    quick: boolean,
+): void {
+    const { width, height } = canvas;
+    const layer = el('canvas');
+    layer.width = width;
+    layer.height = height;
+    const ctx = canvas.getContext('2d');
+    const under = layer.getContext('2d');
+    if (!ctx || !under) throw new Error('no 2d canvas');
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalCompositeOperation = 'lighter';
+    under.imageSmoothingQuality = 'high';
+    const layers = laid(pool, mix);
+    const light = evened(layers.map(({ shot }) => shot.light));
+    const size = width / trim.width;
+    layers.forEach(({ slot, shot, how }, i) => {
+        // whatever the shot doesn't reach stays black
+        under.setTransform(1, 0, 0, 1, 0, 0);
+        under.globalCompositeOperation = 'source-over';
+        under.fillStyle = '#000';
+        under.fillRect(0, 0, width, height);
+        const [a, b, c, d, e, f] = how;
+        under.setTransform(
+            a * size,
+            b * size,
+            c * size,
+            d * size,
+            (e - trim.left) * size,
+            (f - trim.top) * size,
+        );
+        const { image, small } = shot;
+        under.drawImage(quick ? small : image, 0, 0, image.width, image.height);
+        under.setTransform(1, 0, 0, 1, 0, 0);
+        under.globalCompositeOperation = 'multiply';
+        const tint = [0, 0, 0];
+        tint[slot] = Math.round(light[i]! * 255);
+        under.fillStyle = `rgb(${tint.join(' ')})`;
+        under.fillRect(0, 0, width, height);
+        ctx.drawImage(layer, 0, 0);
+    });
+    // gives its memory back at once
+    layer.width = layer.height = 0;
 }

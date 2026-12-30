@@ -55,7 +55,8 @@ const NAMES: Record<keyof Look, string> = {
     brightHue: 'Highlights hue',
     brightTint: 'Highlights tint',
     brightLight: 'Highlights brightness',
-    vivid: 'Vividness',
+    vivid: 'Grade colour',
+    graded: 'Grade strength',
     balance: 'Balance',
     blend: 'Blending',
     streak: 'Long exposure',
@@ -80,6 +81,18 @@ const NAMES: Record<keyof Look, string> = {
     oil: 'Oil strength',
     oilBands: 'Oil bands',
     oilHue: 'Oil hue',
+    prismOn: 'Prism',
+    prismKind: 'Prism',
+    prismAt: 'Prism spot',
+    prismSlices: 'Prism slices',
+    prismSize: 'Prism spot size',
+    prismTurn: 'Prism turn',
+    prismFringe: 'Prism rainbow',
+    diopterOn: 'Diopter',
+    diopterAt: 'Diopter point',
+    diopterWay: 'Diopter turn',
+    diopter: 'Diopter zoom',
+    diopterBlur: 'Diopter blur',
     ribsOn: 'Ribbed',
     ribs: 'Rib strength',
     ribsWay: 'Rib angle',
@@ -106,6 +119,8 @@ const NAMES: Record<keyof Look, string> = {
     mist: 'Mist',
 };
 
+/** places in the photo, which go along with its perspective */
+const PLACED: (keyof Look)[] = ['still', 'flareAt', 'prismAt', 'diopterAt'];
 /** what one drag on the glow pad can change */
 const PAD: (keyof Look)[] = ['halation', 'hue', 'spread'];
 
@@ -142,8 +157,9 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
     );
     if (!same(was, now)) {
         // these go along with the perspective
-        if (looks.some((key) => key !== 'still' && key !== 'flareAt'))
+        if (looks.some((key) => !PLACED.includes(key)))
             return ['Start over', ''];
+        if (!same(was.mix, now.mix)) return ['Trichrome', ''];
         if (!same(was.tip, now.tip))
             return ['Perspective', isTipped(now.tip) ? '' : 'removed'];
         if (was.mirror !== now.mirror) return ['Flip', ''];
@@ -163,6 +179,8 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
         looks.some((k) => after.look[k] !== START[k]);
     const ready = readyIn(after.look);
     if (rest.length && ready && within(GRADE)) return ['Grade', ready];
+    if (rest.length && looks.every((k) => k === 'warmth' || k === 'tint'))
+        return ['White balance', ''];
     const tinted = REGIONS.find(({ hue, tint }) => within([hue, tint]));
     if (rest.length && tinted)
         return [NAMES[tinted.tint], String(after.look[tinted.tint])];
@@ -181,7 +199,14 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
     if (key === 'style') return [NAMES[key], styleOf(after.look.style).name];
     if (key === 'swatches')
         return describeSwatches(before.look.swatches, after.look.swatches);
-    if (key === 'leakShape' || key === 'flareAt') return [NAMES[key], ''];
+    if (
+        key === 'leakShape' ||
+        key === 'flareAt' ||
+        key === 'prismAt' ||
+        key === 'diopterAt' ||
+        key === 'diopterWay'
+    )
+        return [NAMES[key], ''];
     if (key === 'still') return [NAMES[key], value ? '' : 'removed'];
     if (typeof value === 'boolean') return [NAMES[key], value ? 'on' : 'off'];
     return [NAMES[key], String(value).replace('-', '−')];

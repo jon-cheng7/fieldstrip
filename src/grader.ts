@@ -6,6 +6,7 @@ import {
     DEEPEST,
     grading,
     hasRegions,
+    isGraded,
     PLAIN,
     READY,
     readyIn,
@@ -83,9 +84,10 @@ export function buildGrader(
     const light = buildSlider('Brightness', -100, 0, (value, done) =>
         set({ [region().light]: value }, done),
     );
-    const vivid = buildSlider('Vividness', -100, 0, (value, done) =>
-        set({ vivid: value }, done),
+    const strength = buildSlider('Strength', 0, START.graded, (value, done) =>
+        set({ graded: value }, done),
     );
+    const all = el('fieldset', 'fs-set', strength.node);
     const balance = buildSlider('Balance', -100, START.balance, (value, done) =>
         set({ balance: value }, done),
     );
@@ -99,7 +101,16 @@ export function buildGrader(
         const node = button(
             '',
             () =>
-                glide(readyIn(look) === name ? PLAIN : { ...PLAIN, ...grade }),
+                glide(
+                    readyIn(look) === name
+                        ? PLAIN
+                        : {
+                              ...PLAIN,
+                              ...grade,
+                              // from one grade to the next, but never to one that can't be seen
+                              graded: look.graded || START.graded,
+                          },
+                ),
             'fs-btn fs-key',
         );
         node.append(name, strip(grade));
@@ -176,7 +187,8 @@ export function buildGrader(
         for (const r of ready)
             r.node.setAttribute('aria-pressed', String(r.name === worn));
         light.show(look[lit]);
-        vivid.show(look.vivid);
+        strength.show(look.graded);
+        all.disabled = !isGraded(look);
         balance.show(look.balance);
         blend.show(look.blend);
         fine.disabled = !hasRegions(look);
@@ -259,16 +271,7 @@ export function buildGrader(
     new ResizeObserver(draw).observe(canvas);
 
     return {
-        node: el(
-            'div',
-            '',
-            shelf,
-            keys.node,
-            canvas,
-            light.node,
-            vivid.node,
-            fine,
-        ),
+        node: el('div', '', shelf, keys.node, canvas, light.node, all, fine),
         sync: (next) => {
             look = next;
             show();

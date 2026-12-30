@@ -5,7 +5,8 @@ import { depthOf, shapesOf } from './clarity.ts';
 import { expose, tableOf } from './films.ts';
 import { grading } from './grade.ts';
 import { clearing } from './haze.ts';
-import { type Look, balanceOf } from './look.ts';
+import { lighting } from './light.ts';
+import type { Look } from './look.ts';
 import { recolouring } from './recolour.ts';
 import { styleOf, type Style } from './styles.ts';
 
@@ -109,15 +110,10 @@ export function paint(
     const shift = look.shift / 200;
     const strength = look.strength / 100;
     const gain = 2 ** (look.exposure / 50 / 2.2);
-    const contrast = 1 + look.contrast / 100;
     const depth = depthOf(look.clarity) * gain;
     const relief = look.clarity ? shapesOf(photo, source) : null;
     const clear = look.dehaze ? clearing(photo, look.dehaze, source) : null;
-    const lift = look.shadows / 200;
-    const pull = look.highlights / 200;
-    const bend = 2 ** (-look.midtones / 50) - 1;
-    const white = balanceOf(look);
-    const saturation = 1 + look.saturation / 100;
+    const light = lighting(look);
     const span = levels.high - levels.low;
     const recolour = recolouring(look.swatches);
     const grade = grading(look);
@@ -126,31 +122,8 @@ export function paint(
     for (let p = 0, i = 0; i < from.length; p++, i += 4) {
         for (let c = 0; c < 3; c++) rgb[c] = from[i + c]! / 255;
         clear?.(rgb, p % width, Math.floor(p / width));
-        let r = rgb[0]! * gain * white[0];
-        let g = rgb[1]! * gain * white[1];
-        let b = rgb[2]! * gain * white[2];
-
-        const was = clamp(luma(r, g, b));
-        const nudge =
-            lift * (1 - was) * (1 - was) * was * 4 +
-            pull * was * was +
-            (relief
-                ? relief[p]! * depth * Math.min(1, 6 * was * (1 - was))
-                : 0);
-        r = (r + nudge - 0.5) * contrast + 0.5;
-        g = (g + nudge - 0.5) * contrast + 0.5;
-        b = (b + nudge - 0.5) * contrast + 0.5;
-        const grey = luma(r, g, b);
-        r = clamp(grey + (r - grey) * saturation);
-        g = clamp(grey + (g - grey) * saturation);
-        b = clamp(grey + (b - grey) * saturation);
-
-        const all = luma(r, g, b);
-        const times = Math.max(0.001, all) ** bend;
-        const tint = Math.min(times, times ** 0.25);
-        r = clamp(all * times + (r - all) * tint);
-        g = clamp(all * times + (g - all) * tint);
-        b = clamp(all * times + (b - all) * tint);
+        light(rgb, relief ? relief[p]! * depth : 0);
+        const [r, g, b] = rgb as [number, number, number];
 
         const tone = clamp((luma(r, g, b) - levels.low) / span);
         tones[Math.min(TONES - 1, Math.floor(tone * TONES))]!++;

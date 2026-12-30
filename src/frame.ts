@@ -24,7 +24,21 @@ export interface Crop {
     h: number;
 }
 
+/** one colour of a trichrome */
+export interface Layer {
+    /** which of the photo's shots it comes from */
+    shot: number;
+    /** how far it was moved by hand after being lined up, in long sides */
+    x: number;
+    y: number;
+}
+
+/** red, green and blue; null for a colour left out */
+export type Mix = [Layer | null, Layer | null, Layer | null];
+
 export interface Frame {
+    /** the shots its colours come from; null for an ordinary photo */
+    mix: Mix | null;
     /** the perspective, put right before anything else, so the rest sees a straightened photo */
     tip: Tip;
     /** quarter turns, 0-3 */
@@ -65,6 +79,7 @@ export interface Framed extends Size {
 }
 
 export const WHOLE: Frame = {
+    mix: null,
     tip: FLAT,
     turns: 0,
     mirror: false,
@@ -117,6 +132,44 @@ function unturned(frame: Frame, x: number, y: number): [number, number] {
         ] as const
     )[wrap4(frame.turns)]!;
     return [frame.mirror ? -a : a, b];
+}
+
+/** keeps the crop on the same part of the picture once the photo is trimmed differently;
+ *  `right` and `down` are how far the photo's middle moved, in photo pixels */
+export function recropped(
+    frame: Frame,
+    was: Size,
+    now: Size,
+    right: number,
+    down: number,
+): Frame {
+    const [W, H] = [turnedSize(was, frame), turnedSize(now, frame)];
+    const dx = frame.mirror ? right : -right;
+    const [x, y] = (
+        [
+            [dx, -down],
+            [down, dx],
+            [-dx, down],
+            [-down, -dx],
+        ] as const
+    )[wrap4(frame.turns)]!;
+    const moved = (crop: Crop): Crop => {
+        if (!crop.x && !crop.y && crop.w === 1 && crop.h === 1) return crop;
+        const wide = (crop.w * W.width) / H.width;
+        const high = (crop.h * W.height) / H.height;
+        // both shrink together, so it keeps its shape
+        const fit = 1 / Math.max(1, wide, high);
+        const [w, h] = [wide * fit, high * fit];
+        const within = (v: number, side: number): number =>
+            Math.min((1 - side) / 2, Math.max((side - 1) / 2, v));
+        return {
+            x: within((crop.x * W.width + x) / H.width, w),
+            y: within((crop.y * W.height + y) / H.height, h),
+            w,
+            h,
+        };
+    };
+    return { ...frame, crop: moved(frame.crop), loose: moved(frame.loose) };
 }
 
 export function framed(size: Size, frame: Frame): Framed {

@@ -26,6 +26,7 @@ export const REGIONS = [
 export const GRADE = [
     ...REGIONS.flatMap(({ hue, tint, light }) => [hue, tint, light]),
     'vivid',
+    'graded',
     'balance',
     'blend',
 ] as const satisfies Dial[];
@@ -90,10 +91,14 @@ export const READY: { name: string; grade: Partial<Look> }[] = [
     },
 ];
 
-/** the ready-made grade a look has, if it hasn't been changed since */
+/** the ready-made grade a look has, at any strength, if it hasn't been changed since */
 export const readyIn = (look: Look): string | undefined =>
     READY.find(({ grade }) =>
-        GRADE.every((dial) => look[dial] === (grade[dial] ?? START[dial])),
+        GRADE.every(
+            (dial) =>
+                dial === 'graded' ||
+                look[dial] === (grade[dial] ?? START[dial]),
+        ),
     )?.name;
 
 /** a grade part of the way between two, 0-1; dots go straight across the wheel, not round it */
@@ -140,22 +145,26 @@ export interface Grade {
 export const hasRegions = (look: Look): boolean =>
     REGIONS.some(({ tint, light }) => look[tint] || look[light]);
 
+export const isGraded = (look: Look): boolean =>
+    !!look.vivid || hasRegions(look);
+
 /** null when it would change nothing */
 export function gradeOf(look: Look): Grade | null {
-    if (!look.vivid && !hasRegions(look)) return null;
+    if (!look.graded || !isGraded(look)) return null;
+    const shown = look.graded / 100;
     return {
         tints: Float32Array.from(
             REGIONS.flatMap(({ hue, tint, light }) => {
                 const turn = (look[hue] * Math.PI) / 180;
-                const much = (look[tint] / 100) * DEEPEST;
+                const much = (look[tint] / 100) * DEEPEST * shown;
                 return [
                     Math.cos(turn) * much,
                     Math.sin(turn) * much,
-                    (look[light] / 100) * LIFT,
+                    (look[light] / 100) * LIFT * shown,
                 ];
             }),
         ),
-        vivid: 1 + look.vivid / 100,
+        vivid: 1 + (look.vivid / 100) * shown,
         middle: 0.55 - look.balance / 400,
         soft: 0.15 + look.blend * 0.003,
     };

@@ -16,7 +16,12 @@ uniform highp sampler2D uRelief;
 uniform highp sampler2D uVeil;
 uniform highp sampler2D uHeld;
 
-// 0 does everything at once, 1 stops at the colours, and 2 carries on from them.
+// a swirl's lights, plain in pass 4 and streaked after it, and how much of the picture they cover
+uniform highp sampler2D uLights;
+uniform vec2 uLightsSpan;
+uniform float uLightsScale;
+
+// 0 does everything at once, 1 stops at the colours, and 2 carries on from them. 4 finds a swirl's lights in them, and 3 streaks those.
 // what 1 drew is in uHeld: its corner in the picture, its size, and picture pixels to each of its own
 uniform int uPass;
 uniform vec2 uHeldFrom;
@@ -66,7 +71,7 @@ uniform float uDehaze;
 uniform vec3 uAir;
 uniform vec3 uWhite;
 uniform float uSharpen;
-uniform float uSaturation;
+uniform float uMore;
 uniform vec2 uLevels;
 
 uniform float uShift;
@@ -128,6 +133,14 @@ uniform vec3 uOil;
 
 // the ribs: which way they repeat, how wide each is and how strongly they bend, in long sides
 uniform vec4 uRibs;
+// the prism and the diopter, as glass.ts has them
+uniform vec4 uPrism;
+uniform vec3 uSlices;
+uniform vec4 uSwirl;
+uniform vec4 uDiopter;
+uniform vec2 uCloser;
+// how far the glass blurs here, in long sides
+float blurred = 0.0;
 // how much smaller the glass makes things, in mipmap levels
 float shrunk = 0.0;
 
@@ -299,7 +312,7 @@ vec4 expose(vec2 lies, vec2 along, float jitter, bool done) {
 
 // a place past the edges, brought back in as if mirrored
 vec2 inside(vec2 lies) {
-    return clamp(uSize - abs(uSize - abs(lies)), vec2(0.0), uSize);
+    return uSize - abs(uSize - mod(lies, uSize * 2.0));
 }
 
 // where a colour that moved came from, past the edges as if mirrored; matches splitUp() in split.ts
@@ -523,11 +536,48 @@ vec3 oiled(vec2 lies) {
 }
 
 // where in the picture you see through the glass, in picture pixels; matches the reach in glass.ts.
+// way runs from red above 0 to blue below, as thick glass bends each differently.
 // shade is how much light gets through, and how much the glass adds
-vec2 glassy(vec2 at, out vec2 shade) {
+vec2 glassy(vec2 at, float way, out vec2 shade) {
     shade = vec2(1.0, 0.0);
+    shrunk = 0.0;
+    blurred = 0.0;
     float side = max(uPicture.x, uPicture.y);
     vec2 p = (at - uPicture * 0.5) / side;
+
+    if (uCloser.x + uCloser.y > 0.0) {
+        // the edge of the glass is thick, and smears what's behind it
+        float under = smoothstep(-0.02, 0.02, dot(p - uDiopter.zw, uDiopter.xy));
+        float edge = 4.0 * under * (1.0 - under);
+        p = uDiopter.zw + (p - uDiopter.zw) / (1.0 + uCloser.x * under * (1.0 + 0.04 * way));
+        p += uDiopter.xy * edge * 0.006 * way;
+        blurred = uCloser.y * under + 0.004 * edge;
+        shade.x *= 1.0 - 0.12 * edge;
+    }
+
+    if (uSlices.x > 0.0) {
+        vec2 q = p - uPrism.xy;
+        float r = length(q);
+        float clear = uPrism.z;
+        float slice = 6.28318 / uSlices.x;
+        float turn = atan(q.y, q.x) - uSlices.y + 1.5708;
+        float which = floor(turn / slice + 0.5);
+        float off = turn - which * slice;
+        float past = smoothstep(clear, clear * 1.35 + 0.001, r);
+        // where two slices meet, or the clear spot ends
+        float seam = min(r * sin(max(0.0, slice * 0.5 - abs(off))), 1.0);
+        if (uSlices.z > 0.5) {
+            if (r > clear) {
+                float on = abs(off) + uSlices.y - 1.5708;
+                p = uPrism.xy + r * (1.0 + 0.05 * uPrism.w * way * past) * vec2(cos(on), sin(on));
+            }
+        } else {
+            float on = which * slice + uSlices.y - 1.5708;
+            p -= vec2(cos(on), sin(on)) * clear * 2.3 * past * (1.0 + 0.17 * uPrism.w * way);
+            shrunk += 5.0 * past * (1.0 - past);
+            shade.x *= 1.0 - 0.3 * past * (1.0 - smoothstep(0.0, 0.004, seam));
+        }
+    }
 
     if (uRibs.w > 0.0) {
         float u = dot(p, uRibs.xy) / uRibs.z + 0.5;
@@ -567,6 +617,130 @@ vec4 moved(vec2 spot, vec2 along, float jitter, bool done) {
     return c;
 }
 
+// how far each way the rainbow runs, so that its reds average 1 and its blues -1
+const float WAVES = 1.5;
+
+// what the eye makes of one place in the rainbow. Together they make white
+vec3 spectrum(float wave) {
+    return max(vec3(0.0), 1.0 - abs(wave - vec3(1.0, 0.0, -1.0)));
+}
+
+// the finished colours through a prism or diopter, a little at a time along the rainbow
+vec4 through(vec2 at, vec2 rough, vec2 along, float jitter) {
+    vec2 shade;
+    float side = max(uPicture.x, uPicture.y);
+    float far = length(glassy(at, WAVES, shade) - glassy(at, -WAVES, shade)) / uHeldScale;
+    float soft = blurred * side / uHeldScale;
+    bool blurs = soft >= 1.0;
+    int many = int(clamp(ceil(far / 1.5), 3.0, 24.0));
+    if (blurs) many = 48;
+    // a streak hides the steps, and would be slow to do so many times
+    if (uStreak != vec2(0.0)) many = min(many, 6);
+    float gap = max(far / float(many), blurs ? soft * 2.0 / sqrt(float(many)) : 0.0);
+    vec4 sum = vec4(0.0);
+    vec3 all = vec3(0.0);
+    for (int i = 0; i < many; i++) {
+        float wave = ((float(i) + 0.5) / float(many) * 2.0 - 1.0) * WAVES;
+        vec2 spot = uFrom + uTurn * (glassy(at, wave, shade) + rough);
+        shrunk += log2(max(1.0, gap));
+        if (blurs) {
+            float turn = float(i) * 2.39996;
+            spot += sqrt(fract(float(i) * 0.61803 + 0.5)) * blurred * side * vec2(cos(turn), sin(turn));
+        }
+        spot = inside(spot);
+        vec3 ink = spectrum(wave);
+        all += ink;
+        if (uSplit == vec2(0.0)) {
+            vec4 c = expose(spot, along, jitter, true);
+            sum += vec4(pow(c.rgb, vec3(2.2)) * ink, c.a * ink.g);
+            continue;
+        }
+        for (int c = 0; c < 3; c++) {
+            if (ink[c] == 0.0) continue;
+            vec2 near = c == 1 ? spot : apart(spot, -(uTurn * drift(spot, 1.0 - float(c))));
+            vec4 seen = expose(near, along, jitter, true);
+            sum[c] += pow(seen[c], 2.2) * ink[c];
+            if (c == 1) sum.a += seen.a * ink.g;
+        }
+    }
+    return vec4(pow(sum.rgb / all, vec3(1.0 / 2.2)), sum.a / all.g);
+}
+
+// a copy's turn from the one before; matches TO_A_RING in glass.ts
+const float NEXT = 0.628318;
+
+// the light at a place, given from the clear spot's middle in long sides. Only what stands out
+// from round about counts, or a bright sky would be one big light
+vec3 lampOf(vec2 q) {
+    float side = max(uPicture.x, uPicture.y);
+    vec2 at = ((q + uPrism.xy) * side + uPicture * 0.5) / uHeldSpan;
+    vec3 real = pow(textureLod(uHeld, at, 0.0).rgb, vec3(2.2));
+    float broad = max(0.0, floor(log2(side / uHeldScale * 0.02)));
+    vec3 round = pow(smoothly(uHeld, at, broad), vec3(2.2));
+    float peak = max(real.r, max(real.g, real.b));
+    float over = peak - 1.5 * max(round.r, max(round.g, round.b));
+    // lights near the clear spot make rings, and those far off only a haze
+    float near = exp(-dot(q, q) * 14.0);
+    // the brightest were brighter than the photo could hold
+    return real * smoothstep(0.3, 0.6, over) * (1.0 + 3.0 * smoothstep(0.6, 1.0, peak)) * near;
+}
+
+// and once those have been found
+vec3 lampAt(vec2 q, float lod) {
+    vec2 at = ((q + uPrism.xy) * max(uPicture.x, uPicture.y) + uPicture * 0.5) / uLightsSpan;
+    vec2 room = min(at, 1.0 - at);
+    return min(room.x, room.y) <= 0.0 ? vec3(0.0) : textureLod(uLights, at, lod).rgb;
+}
+
+// the lights with a streak outwards from each, and a thin line to where its next copy will be
+vec3 gathered(vec2 q) {
+    vec2 way = q / max(length(q), 0.0001);
+    vec3 streak = vec3(0.0);
+    vec3 all = vec3(0.0001);
+    for (int i = 0; i < 48; i++) {
+        float t = (float(i) + 0.5) / 48.0;
+        float wave = (fract(float(i) * 0.61803 + 0.5) * 2.0 - 1.0) * WAVES;
+        vec3 ink = spectrum(wave) * exp(-3.5 * t);
+        streak += lampAt(q - way * (t * 0.055 - wave * uPrism.w * 0.008), 1.0) * ink;
+        all += ink;
+    }
+    vec3 line = vec3(0.0);
+    for (int i = 0; i < 64; i++) {
+        float t = (float(i) + 0.5) / 64.0;
+        vec2 on = vec2(cos(t * NEXT), sin(t * NEXT)) / pow(uSwirl.y, t);
+        vec2 from = vec2(on.x * q.x + on.y * q.y, on.x * q.y - on.y * q.x);
+        // it's too thin for more of the rainbow than this
+        vec2 off = way * uPrism.w * 0.003;
+        line += vec3(lampAt(from + off, 2.0).r, lampAt(from, 2.0).g, lampAt(from - off, 2.0).b);
+    }
+    return lampAt(q, 0.0) + 3.0 * streak / all + 0.07 * line;
+}
+
+// what a swirl adds at a place in the picture
+vec3 swirled(vec2 at) {
+    float side = max(uPicture.x, uPicture.y);
+    vec2 p = (at - uPicture * 0.5) / side - uPrism.xy;
+    float past = smoothstep(uPrism.z * 0.8, uPrism.z * 1.2, length(p));
+    if (past == 0.0) return vec3(0.0);
+    float lod = log2(uScale / uLightsScale);
+    vec3 sum = vec3(0.0);
+    float grown = 1.0;
+    for (int i = 1; i <= int(uSwirl.x); i++) {
+        grown *= uSwirl.y;
+        vec2 on = vec2(cos(float(i) * NEXT), sin(float(i) * NEXT)) / grown;
+        vec2 q = p - uSwirl.zw * (grown - 1.0);
+        q = vec2(on.x * q.x + on.y * q.y, on.x * q.y - on.y * q.x);
+        vec2 spot = ((q + uPrism.xy) * side + uPicture * 0.5) / uLightsSpan;
+        vec2 room = min(spot, 1.0 - spot);
+        float edge = min(room.x, room.y);
+        if (edge <= 0.0) continue;
+        sum += textureLod(uLights, spot, max(0.0, lod - log2(grown))).rgb
+            * smoothstep(0.0, 0.02, edge) / grown;
+    }
+    // more rings are each a little fainter, or many would be all glare
+    return sum * past * sqrt(40.0 / uSwirl.x);
+}
+
 float dustAt(float tone, vec2 speck) {
     return uKind == 2 ? stray(tone, speck, 0u) * uAmount : 0.0;
 }
@@ -574,6 +748,67 @@ float dustAt(float tone, vec2 speck) {
 vec3 inkAt(float tone) {
     float place = clamp(tone + uShift, 0.0, 1.0);
     return textureLod(uRamp, vec2((place * 255.0 + 0.5) / 256.0, 0.5), 0.0).rgb;
+}
+
+// brightened tones ease off under white; this and the next two match light.ts
+float eased(float tone, float top) {
+    if (top <= 1.0 || tone <= 0.6) return min(tone, 1.0);
+    float along = min(1.0, (tone - 0.6) / (top - 0.6));
+    return 0.6 + 0.4 * (1.0 - pow(1.0 - along, (top - 0.6) / 0.4));
+}
+
+float bowed(float tone) {
+    if (uContrast <= 1.0) return (tone - 0.5) * uContrast + 0.5;
+    float off = clamp(tone, 0.0, 1.0) * 2.0 - 1.0;
+    return 0.5 + sign(off) * (1.0 - pow(1.0 - abs(off), uContrast)) * 0.5;
+}
+
+// a colour as its grey and how far each channel is from it, paled until it fits
+vec3 fitted(float grey, vec3 off) {
+    float base = clamp(grey, 0.0, 1.0);
+    vec3 room = mix(vec3(base), vec3(1.0 - base), step(0.0, off)) / max(abs(off), 1e-5);
+    return base + off * min(1.0, min(room.r, min(room.g, room.b)));
+}
+
+float skinned(vec3 c, float strong) {
+    if (c.r < c.g || c.g < c.b) return 0.0;
+    float hue = (c.g - c.b) / max(c.r - c.b, 1e-4);
+    return (1.0 - smoothstep(0.15, 0.38, abs(hue - 0.42)))
+        * smoothstep(0.05, 0.15, strong)
+        * (1.0 - smoothstep(0.55, 0.75, strong));
+}
+
+// matches lighting() in light.ts
+vec3 lit(vec3 c, float relief) {
+    c *= uGain * uWhite;
+    float top = uGain * max(uWhite.r, max(uWhite.g, uWhite.b));
+    if (top > 1.0) {
+        float most = max(max(c.r, max(c.g, c.b)), 1e-4);
+        float whole = max(luma(c), 1e-4);
+        float pale = eased(whole, uGain);
+        c = 0.5 * (fitted(pale, (c - whole) * pale / whole) + c * eased(most, top) / most);
+    }
+
+    float was = clamp(luma(c), 0.0, 1.0);
+    // spares whatever is near black or white
+    float nudge = uLift * (1.0 - was) * (1.0 - was) * was * 4.0 + uPull * was * was
+        + relief * min(1.0, 6.0 * was * (1.0 - was));
+    c = fitted(bowed(was + nudge), (c - was) * (uContrast > 1.0 ? sqrt(uContrast) : uContrast));
+
+    float grey = luma(c);
+    if (uMore > 0.0) {
+        float most = max(c.r, max(c.g, c.b));
+        float strong = (most - min(c.r, min(c.g, c.b))) / max(most, 1e-4);
+        // dull colours gain the most, and strong ones go deeper instead
+        float deep = 1.0 - 0.12 * uMore * strong * strong;
+        float times = 1.0 + uMore * 1.2 * (1.0 - 0.75 * strong) * (1.0 - 0.45 * skinned(c, strong));
+        c = fitted(grey * deep, (c - grey) * times * deep);
+    } else if (uMore < 0.0) c = fitted(grey, (c - grey) * (1.0 + uMore));
+
+    // midtones: black and white stay put, and colour grows less than light, or dark skin turns orange
+    grey = luma(c);
+    float times = pow(max(grey, 0.001), uBend);
+    return fitted(grey * times, (c - grey) * min(times, pow(times, 0.25)));
 }
 
 // a place in the photo with its light and colours done, and its tone last.
@@ -585,20 +820,7 @@ vec4 tuned(vec3 c, vec2 lies, vec2 speck) {
         c = clamp(uAir + (c - uAir) * times, 0.0, 1.0);
     }
 
-    c *= uGain * uWhite;
-    float was = clamp(luma(c), 0.0, 1.0);
-    float nudge = uLift * (1.0 - was) * (1.0 - was) * was * 4.0 + uPull * was * was;
-    // spares whatever is near black or white
-    if (uDepth != 0.0)
-        nudge += smoothly(uRelief, source(lies), 0.0).r * uDepth * min(1.0, 6.0 * was * (1.0 - was));
-    c = (c + nudge - 0.5) * uContrast + 0.5;
-    float grey = luma(c);
-    c = clamp(grey + (c - grey) * uSaturation, 0.0, 1.0);
-
-    // midtones: black and white stay put, and colour grows less than light, or dark skin turns orange
-    float all = luma(c);
-    float times = pow(max(all, 0.001), uBend);
-    c = clamp(all * times + (c - all) * min(times, pow(times, 0.25)), 0.0, 1.0);
+    c = lit(c, uDepth != 0.0 ? smoothly(uRelief, source(lies), 0.0).r * uDepth : 0.0);
 
     float tone = clamp((luma(c) - uLevels.x) / (uLevels.y - uLevels.x), 0.0, 1.0);
     // dust that moved would be a smear, so it waits
@@ -628,6 +850,11 @@ void main() {
         return;
     }
     bool within = all(greaterThan(at, vec2(0.0))) && all(lessThan(at, uPicture));
+    if (uPass > 2) {
+        vec2 q = (at - uPicture * 0.5) / max(uPicture.x, uPicture.y) - uPrism.xy;
+        colour = vec4(uPass == 4 ? lampOf(q) : gathered(q), 1.0);
+        return;
+    }
     if (!within && all(greaterThan(at, uMat.xy)) && all(lessThan(at, uMat.zw))) {
         colour = vec4(uMatInk, 1.0);
         return;
@@ -640,14 +867,16 @@ void main() {
     // the crystals are what the picture is made of, so edges break along them
     vec2 from = at;
     vec2 shade = vec2(1.0, 0.0);
-    bool glazed = uRibs.w > 0.0;
+    bool deep = uSlices.x + uCloser.x + uCloser.y > 0.0;
+    bool glazed = deep || uRibs.w > 0.0;
     if (glazed) {
-        from = glassy(at, shade);
+        from = glassy(at, 0.0, shade);
         lies = inside(uFrom + uTurn * from);
     }
+    vec2 rough = vec2(0.0);
     if (uKind == 1)
-        from += vec2(stray(0.5, speck, 11u), stray(0.5, speck, 12u)) * uCrystal * 2.5 * uAmount;
-    vec2 spot = uFrom + uTurn * from;
+        rough = vec2(stray(0.5, speck, 11u), stray(0.5, speck, 12u)) * uCrystal * 2.5 * uAmount;
+    vec2 spot = uFrom + uTurn * (from + rough);
     if (glazed) spot = inside(spot);
     vec2 along = uTurn * uStreak * moves(lies);
     // each pixel starts its streak a little apart, or the steps would show
@@ -659,7 +888,7 @@ void main() {
     vec3 c;
     if (uPass == 0) c = tuned(sharper(raw, spot), lies, speck).rgb;
     else {
-        vec4 held = moved(spot, along, jitter, true);
+        vec4 held = deep ? through(at, rough, along, jitter) : moved(spot, along, jitter, true);
         c = held.rgb;
         float dust = dustAt(held.a, speck);
         c += uIsFilm > 0.5
@@ -671,6 +900,11 @@ void main() {
     if (glazed) {
         vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2)) * shade.x;
         c = pow(lit + (1.0 - lit) * shade.y, vec3(1.0 / 2.2));
+    }
+
+    if (uSwirl.x > 0.0) {
+        vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2));
+        c = pow(1.0 - (1.0 - lit) * exp(-swirled(from)), vec3(1.0 / 2.2));
     }
 
     if (uOil.x > 0.0) {

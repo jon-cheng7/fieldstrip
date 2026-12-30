@@ -3,6 +3,7 @@
 import { button, el } from './dom.ts';
 import type { Size } from './frame.ts';
 import { keyRow } from './keys.ts';
+import { labelled, type Gamut } from './label.ts';
 
 /** the long side of a copy for sharing, in pixels */
 const SHARE = 2048;
@@ -26,6 +27,7 @@ export function buildSave(
 ): Save {
     let long = Infinity;
     let kind: Kind = 'jpeg';
+    let gamut: Gamut = 'wide';
     let busy = false;
 
     const sizes = keyRow<number>(
@@ -50,6 +52,17 @@ export function buildSave(
             sync();
         },
     );
+    const gamuts = keyRow<Gamut>(
+        'Colour',
+        [
+            ['wide', 'Wide colour'],
+            ['standard', 'Standard'],
+        ],
+        (value) => {
+            gamut = value;
+            sync();
+        },
+    );
     const says = el('p', 'fs-says');
     says.setAttribute('role', 'status');
     const go = button('Save', () => void save(), 'fs-btn fs-main');
@@ -57,6 +70,7 @@ export function buildSave(
     function sync(): void {
         sizes.press(long);
         kinds.press(kind);
+        gamuts.press(gamut);
         if (busy) return;
         const { width, height, pages } = picture();
         const scale = Math.min(1, long / Math.max(width, height));
@@ -69,6 +83,7 @@ export function buildSave(
         go.disabled = true;
         const { name } = picture();
         const file = kind;
+        const colours = gamut;
         try {
             const papers = await print(long, (done) => {
                 says.textContent = `Developing, ${Math.round(done * 100)}%`;
@@ -81,7 +96,7 @@ export function buildSave(
                 // gives the memory back at once
                 paper.width = paper.height = 0;
                 if (!blob) throw new Error('no file');
-                blobs.push(blob);
+                blobs.push(await labelled(blob, colours));
             }
             for (const [i, blob] of blobs.entries()) {
                 // browsers can drop a second file sent at the same moment
@@ -106,5 +121,5 @@ export function buildSave(
     }
 
     sync();
-    return { nodes: [sizes.node, kinds.node, says, go], sync };
+    return { nodes: [sizes.node, kinds.node, gamuts.node, says, go], sync };
 }

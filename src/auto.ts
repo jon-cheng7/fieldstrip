@@ -2,6 +2,7 @@
 
 import { framed, type Frame } from './frame.ts';
 import { clearing } from './haze.ts';
+import { bowed, eased } from './light.ts';
 import { type Dial, type Look, balanceOf } from './look.ts';
 import type { Photo } from './photo.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
@@ -137,17 +138,17 @@ function exposed(tones: number[]): number[] {
     return tones.map((tone) => dark + (light - dark) * at(tone) ** bend);
 }
 
-/** where the light settings move a tone; the steps match develop.glsl */
+/** where the light settings move a tone; the steps match lighting() in light.ts */
 function lit(from: number, dials: Dials): number {
-    const tone = from * 2 ** (dials.exposure / 50 / 2.2);
+    const gain = 2 ** (dials.exposure / 50 / 2.2);
+    const tone = eased(from * gain, gain);
     const was = clamp(tone);
     const nudge =
         (dials.shadows / 200) * (1 - was) * (1 - was) * was * 4 +
         (dials.highlights / 200) * was * was;
     const contrast = 1 + dials.contrast / 100;
     return (
-        clamp((tone + nudge - 0.5) * contrast + 0.5) **
-        (2 ** (-dials.midtones / 50))
+        clamp(bowed(tone + nudge, contrast)) ** (2 ** (-dials.midtones / 50))
     );
 }
 

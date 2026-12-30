@@ -22,9 +22,12 @@ import {
     paged,
     shaped,
     WHOLE,
+    recropped,
+    type Mix,
     type Frame,
 } from './frame.ts';
 import { between, GRADE, ungraded } from './grade.ts';
+import { neutral } from './light.ts';
 import { startHistory } from './history.ts';
 import { icon, type IconName } from './icons.ts';
 import { START, type Look, type Swatch } from './look.ts';
@@ -32,17 +35,39 @@ import { buildCamera } from './camera.ts';
 import { buildEngine } from './engine.ts';
 import { buildRing, REACH } from './meter.ts';
 import { buildPanel } from './panel.ts';
-import { openPhoto, testCard, type Photo } from './photo.ts';
+import {
+    addTo,
+    letGo,
+    openPhoto,
+    openPool,
+    photoOf,
+    testPhoto,
+    type Photo,
+} from './photo.ts';
+import { buildSlots } from './slots.ts';
 import { paint } from './preview.ts';
 import { freshSwatch } from './recolour.ts';
 import { buildSave } from './save.ts';
 import { buildStage } from './stage.ts';
 import { buildStrip } from './strip.ts';
+import { isPicked, skinIn } from './skin.ts';
 import { cssOf } from './swatches.ts';
-import { merge, Mismatch } from './trichrome.ts';
-import { keepWork, lastWork, type Work } from './work.ts';
+import { Mismatch, mixOnto } from './trichrome.ts';
+import { printOf } from './alike.ts';
+import { buildRecent } from './recent.ts';
+import {
+    afresh,
+    forgetWork,
+    idOf,
+    keepWork,
+    lastWork,
+    lent,
+    recents,
+    workOf,
+    type Work,
+} from './work.ts';
 
-let photo = testCard();
+let photo = testPhoto();
 let look: Look = { ...START };
 let frame: Frame = WHOLE;
 let history = startHistory({ look, frame });
@@ -61,14 +86,26 @@ let aiming: {
 } | null = null;
 /** while a colour is being picked: the photo as it looks before any swatch or grading */
 let picking: ImageData | null = null;
+/** while a white balance is being picked: the photo before any, and the look to go back to */
+let balancing: { image: ImageData; from: Look } | null = null;
 /** the swatch whose reach is on show, with everything else greyed */
 let only: Swatch | null = null;
 /** where the flare's light was before it was dragged */
 let sunFrom = START.flareAt;
+/** and where the prism's clear spot was */
+let clearFrom = START.prismAt;
+/** the trichrome's colour whose shot is being moved */
+let inHand: number | null = null;
+/** the mix as it is part-way through a move */
+let mixing: Mix | null = null;
 /** the subject's ellipse is only marked while it is */
 let shutterOpen = false;
 /** a photo is on show, so there's work to keep */
 let awake = false;
+/** what the photo on show is kept as; null for the test card, which isn't */
+let workId: string | null = null;
+/** settles once the work has been kept, or couldn't be */
+let keeping: Promise<void> = Promise.resolve();
 /** the last work couldn't be kept, and we've said so */
 let warned = false;
 let due = 0;
@@ -94,6 +131,9 @@ const stage = buildStage({
         if (!done) panel.sync(look);
     },
     drawn: () => panel.drawn(),
+    moved: (by, done) => {
+        if (inHand !== null) shove(inHand, by, done);
+    },
 });
 const engine = buildEngine(stage.canvas, () => redraw());
 const grower = new Worker(new URL('./grain.worker.ts', import.meta.url), {
@@ -140,6 +180,41 @@ const camera = buildCamera(
     },
     (openness) => app.style.setProperty('--fs-open', openness.toFixed(4)),
 );
+const slots = buildSlots({
+    fill: (slot) => {
+        filling = slot;
+        shotPicker.click();
+    },
+    hold: (slot) => {
+        inHand = slot;
+        if (slot !== null) panel.moving();
+        stage.setMoving(slot !== null);
+    },
+    swap: (one, other) => {
+        if (!frame.mix) return;
+        const mix: Mix = [...frame.mix];
+        [mix[one], mix[other]] = [mix[other]!, mix[one]!];
+        remix(mix, 'swapped');
+    },
+    empty: (slot) => {
+        if (!frame.mix) return;
+        const mix: Mix = [...frame.mix];
+        mix[slot] = null;
+        remix(mix, `${HUES[slot]} removed`);
+    },
+    reset: (slot) => {
+        const layer = frame.mix?.[slot];
+        if (!frame.mix || !layer || (!layer.x && !layer.y)) return;
+        const mix: Mix = [...frame.mix];
+        mix[slot] = { ...layer, x: 0, y: 0 };
+        remix(mix, `${HUES[slot]} lined up`);
+    },
+    nudge: (slot, x, y, done) => {
+        nudged = { x: nudged.x + x, y: nudged.y + y };
+        shove(slot, nudged, done);
+        if (done) nudged = { x: 0, y: 0 };
+    },
+});
 const panel = buildPanel(
     camera.icons,
     strip.node,
@@ -166,7 +241,10 @@ const panel = buildPanel(
         startOver: () => {
             land();
             look = { ...START };
-            reframe(WHOLE, true);
+            frame = { ...WHOLE, mix: history.steps[0]!.edit.frame.mix };
+            catchUp();
+            settle();
+            redraw();
         },
     },
     buildRing(
@@ -198,6 +276,40 @@ const panel = buildPanel(
                 cancelAnimationFrame(next);
                 aiming = null;
                 glide(kept ? to : from);
+            },
+        },
+    ),
+    pickSkin,
+    buildRing(
+        icon('dropper'),
+        'Drag onto something grey or white',
+        'fs-picker',
+        {
+            press: () =>
+                stage.say(
+                    'Drag it onto something that should be grey or white.',
+                ),
+            lift: () => {
+                land();
+                const { sample, stage: small } = straight();
+                const plain = { ...START, dehaze: look.dehaze };
+                const { image } = paint(sample, photo.levels, plain, small);
+                balancing = { image, from: look };
+            },
+            move: (x, y) => {
+                if (!balancing) return null;
+                const spot = stage.spot(x, y, PICK);
+                const at = spot && colourIn(balancing.image, spot);
+                const { warmth, tint } = at ? neutral(at) : balancing.from;
+                change({ warmth, tint }, false);
+                panel.sync(look);
+                return at && cssOf(at);
+            },
+            drop: (kept) => {
+                if (!balancing) return;
+                const { warmth, tint } = balancing.from;
+                balancing = null;
+                change(kept ? {} : { warmth, tint }, true);
             },
         },
     ),
@@ -245,11 +357,51 @@ const panel = buildPanel(
         },
         drop: (kept) => change(kept ? {} : { flareAt: sunFrom }, true),
     }),
+    buildRing(icon('prism'), 'Drag onto your subject', 'fs-sun', {
+        press: () => stage.say('Drag it onto your subject.'),
+        lift: () => {
+            land();
+            clearFrom = look.prismAt;
+        },
+        move: (x, y) => {
+            const at = stage.spot(x, y, 0);
+            if (at)
+                change(
+                    {
+                        prismAt: {
+                            x: at.x / photo.width,
+                            y: at.y / photo.height,
+                        },
+                    },
+                    false,
+                );
+            return null;
+        },
+        drop: (kept) => change(kept ? {} : { prismAt: clearFrom }, true),
+    }),
     (part) => {
         land();
         glide({ ...look, ...part });
     },
+    slots,
 );
+
+/** picks the skin's colour, already a little lighter */
+function pickSkin(): void {
+    land();
+    const as = straight();
+    const { image } = paint(as.sample, photo.levels, ungraded(look), as.stage);
+    const picked = skinIn(as, frame, image);
+    if (!picked) {
+        stage.say('No skin found. Drag the dropper onto it.');
+        return;
+    }
+    if (isPicked(picked, look.swatches)) {
+        stage.say('That skin is picked already.');
+        return;
+    }
+    change({ swatches: [...look.swatches, picked] }, true);
+}
 
 /** how much of the photo a picked colour is averaged over, in css pixels */
 const PICK = 5;
@@ -299,6 +451,7 @@ function wear(finish: FinishName): void {
 function redraw(): void {
     due ||= requestAnimationFrame(() => {
         due = 0;
+        drawMixing();
         engine?.draw(
             photo,
             frame,
@@ -308,7 +461,9 @@ function redraw(): void {
             only,
         );
         const moves = look.streak || look.split;
-        stage.outline(shutterOpen && moves && !comparing ? look : null);
+        const marking = shutterOpen && !comparing;
+        stage.outline(marking && moves ? look : null);
+        stage.halve(marking && look.diopterOn ? look : null);
         // the view can change without the tones, as when the camera opens
         if (charted.look === look && charted.photo === photo) return;
         charted = { look, photo };
@@ -403,6 +558,8 @@ function reframe(next: Frame, done: boolean): void {
                 look.flareOn && isNear(look.flareAt)
                     ? along(look.flareAt)
                     : look.flareAt,
+            prismAt: look.prismOn ? along(look.prismAt) : look.prismAt,
+            diopterAt: look.diopterOn ? along(look.diopterAt) : look.diopterAt,
         };
     }
     frame = next;
@@ -425,26 +582,39 @@ function settle(called?: [name: string, value: string]): void {
 function sync(): void {
     panel.sync(look);
     panel.frame(frame);
+    slots.sync(frame.mix, photo.pool.shots);
     camera.sync(look);
     strip.sync(look);
     // the thumbnails go without a border
     strip.draw(straight(), look, { ...frame, border: BARE });
     save.sync();
     syncHistory();
-    if (awake) void keep();
+    if (awake && workId) keeping = keep(workId);
 }
 
 /** keeps the work for the next visit */
-async function keep(): Promise<void> {
+async function keep(id: string): Promise<void> {
+    const files = photo.pool.files.flatMap(({ file }) => file ?? []);
+    // a photo of ours that others were added to, like the test card
+    if (files.length < photo.pool.files.length) return;
     try {
-        await keepWork({
-            file: photo.file,
-            steps: history.steps,
-            at: history.at,
-        });
+        await keepWork(
+            { id, files, steps: history.steps, at: history.at },
+            {
+                name: photo.name,
+                picture: strip.picture(straight(), look, {
+                    ...frame,
+                    border: BARE,
+                }),
+                print: frame.mix
+                    ? null
+                    : printOf(photo.thumb, photo.width / photo.height),
+            },
+        );
         warned = false;
+        recentKey.disabled = false;
     } catch {
-        if (warned || !photo.file) return;
+        if (warned) return;
         warned = true;
         stage.say(
             "This browser can't keep your work. Export it before you leave.",
@@ -456,12 +626,46 @@ async function keep(): Promise<void> {
 async function wake(): Promise<void> {
     try {
         const work = await lastWork();
-        const last = work?.file ? await openPhoto(work.file) : photo;
-        if (!awake) show(last, work);
-        else if (last !== photo) letGo(last);
+        if (!work) {
+            if (!awake) show(photo, null);
+            return;
+        }
+        const next = await photoIn(work);
+        if (awake) return letGo(next.pool);
+        show(next, work.id, work);
     } catch {
-        if (!awake) show(photo);
+        if (!awake) show(photo, null);
     }
+}
+
+/** opens a work's photo, as its history has it */
+async function photoIn({ files, steps, at }: Work): Promise<Photo> {
+    return photoOf(await openPool(files), steps[at]!.edit.frame.mix);
+}
+
+/** goes back to a photo in the Recent list, just as it was left */
+async function recall(id: string): Promise<void> {
+    recentDrop.close();
+    if (id === workId) return;
+    const ours = ++asked;
+    try {
+        await keeping;
+        const work = await workOf(id);
+        if (!work) throw new Error('not kept');
+        const next = await photoIn(work);
+        if (ours !== asked) return letGo(next.pool);
+        show(next, id, work);
+    } catch {
+        if (ours === asked)
+            stage.say("That photo won't open. Find its file instead.");
+    }
+}
+
+async function listRecents(): Promise<void> {
+    await keeping;
+    const list = await recents().catch(() => []);
+    recentKey.disabled = !list.length;
+    recentList.show(list, workId);
 }
 
 /** undo, redo, or any step in the list */
@@ -470,7 +674,7 @@ function go(to: number): void {
     const edit = history.go(to);
     if (!edit) return;
     ({ look, frame } = edit);
-    stage.reframe(frame);
+    catchUp();
     sync();
 }
 
@@ -479,9 +683,99 @@ function stepBy(steps: number): void {
     go(history.at + steps);
 }
 
-/** gives a photo's memory back at once */
-function letGo({ full }: Photo): void {
-    if (full instanceof ImageBitmap) full.close();
+/** makes the photo and the stage match the frame, which may ask for other shots than it has */
+function catchUp(): void {
+    mixing = null;
+    photo.live = null;
+    if (JSON.stringify(photo.mix) !== JSON.stringify(frame.mix)) {
+        photo = photoOf(photo.pool, frame.mix);
+        describe();
+    }
+    stage.resize(photo, frame);
+}
+
+const HUES = ['red', 'green', 'blue'];
+
+/** merges the shots another way; the crop and whatever was placed on the photo stay where they are in it */
+function remix(mix: Mix, value: string): void {
+    land();
+    mixing = null;
+    const { trim } = photo;
+    photo = photoOf(photo.pool, mix);
+    const now = photo.trim;
+    const right = now.left + now.width / 2 - trim.left - trim.width / 2;
+    const down = now.top + now.height / 2 - trim.top - trim.height / 2;
+    const along = <T extends { x: number; y: number }>(spot: T): T => ({
+        ...spot,
+        x: (spot.x * trim.width + trim.left - now.left) / now.width,
+        y: (spot.y * trim.height + trim.top - now.top) / now.height,
+    });
+    const size =
+        Math.max(trim.width, trim.height) / Math.max(now.width, now.height);
+    const still = look.still && along(look.still);
+    look = {
+        ...look,
+        still: still && { ...still, w: still.w * size, h: still.h * size },
+        flareAt: look.flareOn ? along(look.flareAt) : look.flareAt,
+        prismAt: look.prismOn ? along(look.prismAt) : look.prismAt,
+        diopterAt: look.diopterOn ? along(look.diopterAt) : look.diopterAt,
+    };
+    frame = { ...recropped(frame, trim, now, right, down), mix };
+    describe();
+    stage.resize(photo, frame);
+    settle(['Trichrome', value]);
+    redraw();
+}
+
+/** the most a shot can be moved, in long sides */
+const FURTHEST = 0.25;
+/** the long side of the copy that's drawn while a shot moves */
+const LIVE = 1600;
+/** how far the arrow keys have moved a shot since they were last let go */
+let nudged = { x: 0, y: 0 };
+
+/** moves a shot from where it last settled, in photo pixels; null puts it back */
+function shove(
+    slot: number,
+    by: { x: number; y: number } | null,
+    done: boolean,
+): void {
+    const layer = frame.mix?.[slot];
+    if (!frame.mix || !layer) return;
+    if (by && (by.x || by.y)) {
+        const first = photo.pool.files[0]!.image;
+        const long = Math.max(first.width, first.height);
+        const within = (v: number): number =>
+            Math.min(FURTHEST, Math.max(-FURTHEST, v));
+        mixing = [...frame.mix];
+        mixing[slot] = {
+            ...layer,
+            x: within(layer.x + by.x / long),
+            y: within(layer.y + by.y / long),
+        };
+    } else mixing = null;
+    if (done) {
+        photo.live = null;
+        if (mixing) remix(mixing, `${HUES[slot]} moved`);
+        else redraw();
+        return;
+    }
+    redraw();
+}
+
+/** draws the shot in hand where it has got to */
+function drawMixing(): void {
+    if (!mixing) {
+        photo.live = null;
+        return;
+    }
+    if (!photo.live) {
+        const size = Math.min(1, LIVE / Math.max(photo.width, photo.height));
+        photo.live = el('canvas');
+        photo.live.width = Math.max(1, Math.round(photo.width * size));
+        photo.live.height = Math.max(1, Math.round(photo.height * size));
+    }
+    mixOnto(photo.live, photo.pool.shots, mixing, photo.trim, true);
 }
 
 /** the picture as it is now, even if the page moves on to another */
@@ -491,38 +785,48 @@ async function print(
 ): Promise<HTMLCanvasElement[]> {
     if (!engine) throw new Error('no engine');
     land();
-    const [ours, framing, looks] = [photo, frame, look];
+    // without a move that's still in hand
+    const ours = { ...photo, live: null };
+    const [framing, looks] = [frame, look];
     saving = ours;
     try {
         await grown;
         return await engine.print(ours, framing, looks, long, onPart);
     } finally {
         saving = null;
-        if (photo !== ours) letGo(ours);
+        if (photo.pool !== ours.pool) letGo(ours.pool);
         redraw();
     }
 }
 
 /** `work` is what was done to it on an earlier visit */
-function show(next: Photo, work: Work | null = null): void {
+function show(next: Photo, id: string | null, work: Work | null = null): void {
     land();
+    slots.release();
+    mixing = null;
     awake = true;
     app.classList.remove('fs-waking');
     if (photo !== next) {
-        if (photo !== saving) letGo(photo);
-        frame = WHOLE;
+        if (photo.pool !== saving?.pool) letGo(photo.pool);
+        frame = { ...WHOLE, mix: next.mix };
         look = { ...START };
     }
     photo = next;
+    workId = id;
     history = startHistory({ look, frame }, work);
     ({ look, frame } = history.steps[history.at]!.edit);
     stage.show(photo.name, photo, frame);
+    describe();
+    sync();
+    redraw();
+}
+
+/** the photo's name and size, wherever they're written */
+function describe(): void {
     panel.describe(photo);
     const millions = (photo.width * photo.height) / 1e6;
     title.textContent = photo.name;
     size.textContent = `${millions.toFixed(1)} MP`;
-    sync();
-    redraw();
 }
 
 /** goes up with every photo asked for, so a slow one can't replace a later one */
@@ -543,12 +847,27 @@ async function open(files: File[]): Promise<void> {
             // long enough for the words to show
             await new Promise((next) => setTimeout(next, 50));
         }
-        const next = await openPhoto(
-            files.length === 3 ? await merge(files) : file,
-        );
-        if (ours !== asked) return letGo(next);
-        show(next);
-        if (files.length === 3) stage.say('');
+        await keeping;
+        const id = await idOf(files);
+        const work = await workOf(id).catch(() => null);
+        const again = work && afresh(work);
+        const next = again ? await photoIn(again) : await openPhoto(files);
+        const like =
+            again || next.mix
+                ? null
+                : await lent(
+                      id,
+                      printOf(next.thumb, next.width / next.height),
+                  ).catch(() => null);
+        if (ours !== asked) return letGo(next.pool);
+        show(next, id, again ?? like);
+        // the browser may clear what it keeps when the disk fills up, unless it's asked not to
+        void navigator.storage?.persist?.().catch(() => false);
+        if (again !== work)
+            stage.say("You've edited this one before. Undo brings it back.");
+        else if (like)
+            stage.say("You've edited one like this. Undo tries its edits.");
+        else if (files.length === 3) stage.say('');
     } catch (error) {
         if (ours !== asked) return;
         stage.say(
@@ -583,8 +902,59 @@ picker.addEventListener('change', () => {
     picker.value = '';
 });
 
+/** the empty slot a photo is being chosen for */
+let filling = 0;
+
+/** puts a photo in a slot. An ordinary photo gives the other two colours itself */
+async function fill(slot: number, file: File): Promise<void> {
+    const { pool } = photo;
+    const ours = ++asked;
+    stage.say('Lining it up…');
+    await new Promise((next) => setTimeout(next, 50));
+    try {
+        const shot = await addTo(pool, file);
+        if (ours !== asked || photo.pool !== pool) return;
+        const own = { shot: 0, x: 0, y: 0 };
+        const mix: Mix = frame.mix ? [...frame.mix] : [own, own, own];
+        mix[slot] = { shot, x: 0, y: 0 };
+        remix(mix, `${HUES[slot]} added`);
+        stage.say('');
+    } catch (error) {
+        if (ours !== asked) return;
+        stage.say(
+            error instanceof Mismatch
+                ? 'It needs to be the same shape as the others.'
+                : "That file won't open here. Try a JPEG, PNG or WebP.",
+        );
+    }
+}
+
+const shotPicker = el('input');
+shotPicker.type = 'file';
+shotPicker.accept = 'image/*';
+shotPicker.multiple = true;
+shotPicker.addEventListener('change', () => {
+    const files = [...(shotPicker.files ?? [])];
+    shotPicker.value = '';
+    if (files.length === 1) void fill(filling, files[0]!);
+    else void open(files);
+});
+
 const openKey = key('open', 'Open', () => picker.click());
 openKey.title = 'One photo, or three shots to merge';
+const recentKey = key('recent', 'Recent', () => recentDrop.toggle());
+recentKey.disabled = true;
+const recentList = buildRecent(
+    (id) => void recall(id),
+    (id) => void forgetWork(id).then(listRecents, listRecents),
+);
+const recentDrop = buildDrop(
+    recentKey,
+    'Recent',
+    [recentList.node],
+    () => void listRecents(),
+);
+recentDrop.node.classList.add('fs-recent-drop');
 const title = el('span', 'fs-title');
 const size = el('span', 'fs-size');
 const undoKey = key('undo', 'Undo', () => stepBy(-1));
@@ -680,7 +1050,9 @@ compareKey.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-        const dropped = [historyDrop, exportDrop].map((drop) => drop.close());
+        const dropped = [recentDrop, historyDrop, exportDrop].map((drop) =>
+            drop.close(),
+        );
         if (!dropped.includes(true)) camera.close();
     }
     if (!e.ctrlKey && !e.metaKey) return;
@@ -711,6 +1083,7 @@ app.append(
         'fs-bar',
         el('h1', 'fs-logo', icon('logo', 2), el('span', '', 'Fieldstrip')),
         openKey,
+        recentDrop.node,
         el('div', 'fs-file', title, size),
         undoKey,
         redoKey,
@@ -725,6 +1098,6 @@ app.append(
 );
 panel.hold(null);
 app.classList.add('fs-waking');
-void wake();
+void wake().then(listRecents);
 if (!engine)
     stage.say('This browser is missing WebGL 2, which draws the photo.');

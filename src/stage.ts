@@ -7,6 +7,7 @@ import { matOf, type Mat } from './border.ts';
 import { el } from './dom.ts';
 import type { Spot } from './auto.ts';
 import type { View } from './engine.ts';
+import { lieOf, wayOf } from './glass.ts';
 import {
     cropBox,
     flipped,
@@ -35,6 +36,8 @@ export interface Stage {
     node: HTMLElement;
     canvas: HTMLCanvasElement;
     show(name: string, size: Size, frame: Frame): void;
+    /** the same photo, trimmed differently */
+    resize(size: Size, frame: Frame): void;
     /** the same photo, framed anew */
     reframe(frame: Frame): void;
     /** the part of the picture on show, for the engine to draw */
@@ -54,10 +57,14 @@ export interface Stage {
     setLevelling(on: boolean): void;
     /** drags tip the photo, for perspective */
     setBending(on: boolean): void;
+    /** drags move one shot of a trichrome */
+    setMoving(on: boolean): void;
     /** the next drag draws an ellipse around the subject */
     setDrawing(on: boolean): void;
     /** marks a look's subject on the photo, to be dragged about; null for no marks */
     outline(look: Look | null): void;
+    /** marks a look's diopter: a point on its edge, and a handle that turns it; null for no marks */
+    halve(look: Look | null): void;
     turn(quarters: number): void;
     flip(way: 'across' | 'down'): void;
     say(text: string): void;
@@ -70,10 +77,12 @@ export interface StageHears {
     frame(frame: Frame, done: boolean): void;
     /** a drawn line is level now, or was given up; the angle is how far it sloped */
     levelled(slope: number | null): void;
-    /** the subject was drawn or dragged; `done` is false during the drag */
+    /** the subject or the diopter was drawn or dragged; `done` is false during the drag */
     subject(part: Partial<Look>, done: boolean): void;
     /** an ellipse is drawn, or given up */
     drawn(): void;
+    /** a trichrome's shot was dragged this far, in photo pixels; null when it was given up */
+    moved(by: Point | null, done: boolean): void;
 }
 
 type Drag =
@@ -83,6 +92,7 @@ type Drag =
     | { kind: 'crop'; x: number; y: number; from: Frame; side: Point | null }
     | { kind: 'line'; x: number; y: number }
     | { kind: 'bend'; x: number; y: number; from: Frame }
+    | { kind: 'shot'; x: number; y: number }
     | { kind: 'draw'; x: number; y: number; was: Oval | null }
     | {
           kind: 'subject';
@@ -92,6 +102,9 @@ type Drag =
           still: Oval;
           feather: number;
       }
+    /** the diopter's point; `x` and `y` are the pointer's, `at` is the point's, in picture pixels */
+    | { kind: 'point'; x: number; y: number; at: Point; was: Look['diopterAt'] }
+    | { kind: 'handle'; x: number; y: number; at: Point; was: number }
     /** from outside the photo; it isn't a turn or a flip until it has gone a little way */
     | { kind: 'outside'; x: number; y: number }
     | { kind: 'turn'; last: number; angle: number }
@@ -104,7 +117,7 @@ type Drag =
           gone: number;
       };
 
-interface Point {
+export interface Point {
     x: number;
     y: number;
 }
@@ -117,6 +130,12 @@ const degrees = (radians: number): number => (radians * 180) / Math.PI;
 const GRIP = 18;
 /** the same for the subject's ellipse */
 const HOLD = 10;
+/** the same for the diopter's point and handle, which are small */
+const PINCHED = 16;
+/** how far the diopter's handle is from its point, in css pixels */
+const STEM = 64;
+/** degrees from level or upright that count as it */
+const SNAP = 4;
 const CLICK = 5;
 /** a drawn line or ellipse shorter than this was a slip */
 const SLIP = 20;
@@ -155,11 +174,24 @@ export function buildStage(hears: StageHears): Stage {
     const oval = el('div', 'fs-oval', feather, el('b'));
     const marks = el('div', 'fs-marks', oval);
     marks.hidden = true;
+    const point = el('b');
+    const handle = el('i');
+    for (const [mark, name] of [
+        [point, 'Diopter point'],
+        [handle, 'Diopter turn'],
+    ] as const) {
+        mark.tabIndex = 0;
+        mark.setAttribute('role', 'button');
+        mark.setAttribute('aria-label', name);
+    }
+    const halves = el('div', 'fs-halves', point, handle);
+    halves.hidden = true;
     const figure = el(
         'figure',
         'fs-figure',
         canvas,
         marks,
+        halves,
         finder,
         el('span', 'fs-measure fs-measure-wide', wide),
         el('span', 'fs-measure fs-measure-high', high),
@@ -186,9 +218,12 @@ export function buildStage(hears: StageHears): Stage {
     let framing = false;
     let levelling = false;
     let bending = false;
+    let moving = false;
     let drawing = false;
     /** the look whose subject is marked */
     let marked: Look | null = null;
+    /** the look whose diopter is marked */
+    let halved: Look | null = null;
     /** null while the whole picture is fitted */
     let zoom: number | null = null;
     let fitted = 1;
@@ -527,6 +562,12 @@ export function buildStage(hears: StageHears): Stage {
         };
     }
 
+    /** how far a drag has gone, in photo pixels */
+    function across(from: Point, x: number, y: number): Point {
+        const [one, two] = [onPhoto(from.x, from.y), onPhoto(x, y)];
+        return { x: two.x - one.x, y: two.y - one.y };
+    }
+
     function drawGrid(): void {
         const { x, y } = view;
         const box = [x, y, shown.width, shown.height];
@@ -551,6 +592,81 @@ export function buildStage(hears: StageHears): Stage {
             HOLD * sharpness() * view.scale,
         );
     }
+
+    /** keeps a point inside the picture */
+    function withinPicture({ x, y }: Point): Point {
+        const { width, height } = framed(size, frame);
+        return { x: clamp(x, 0, width), y: clamp(y, 0, height) };
+    }
+
+    /** the diopter's point in the picture, or as near as a crop leaves it */
+    const pointOf = ({ diopterAt: { x, y } }: Look): Point =>
+        withinPicture(onPicture(x * size.width, y * size.height));
+
+    function putPoint(at: Point, done: boolean): void {
+        const { x, y } = withinPicture(at);
+        const { from, turn } = framed(size, frame);
+        hears.subject(
+            {
+                diopterAt: {
+                    x: (from[0] + turn[0] * x + turn[2] * y) / size.width,
+                    y: (from[1] + turn[1] * x + turn[3] * y) / size.height,
+                },
+            },
+            done,
+        );
+    }
+
+    /** turns the diopter to cover the side a place is on, from its point */
+    function aim(x: number, y: number): void {
+        if (!x && !y) return;
+        const way = degrees(Math.atan2(y, x));
+        const near = Math.round(way / 90) * 90;
+        const to = ((Math.abs(way - near) < SNAP ? near : way) * Math.PI) / 180;
+        hears.subject(
+            { diopterWay: wayOf(Math.cos(to), Math.sin(to), size, frame) },
+            false,
+        );
+    }
+
+    /** which of the diopter's marks is under a point on the page */
+    function markAt(x: number, y: number): 'point' | 'handle' | null {
+        if (!halved || halves.hidden || borrowed || zooming()) return null;
+        const step = view.scale * sharpness();
+        const at = under(x, y);
+        const on = pointOf(halved);
+        const [dx, dy] = lieOf(halved.diopterWay, size, frame);
+        const far = (px: number, py: number): number =>
+            Math.hypot(at.x - px, at.y - py) / step;
+        if (far(on.x, on.y) < PINCHED) return 'point';
+        return far(on.x + dx * STEM * step, on.y + dy * STEM * step) < PINCHED
+            ? 'handle'
+            : null;
+    }
+
+    halves.addEventListener('keydown', (e) => {
+        const way = {
+            ArrowLeft: [-1, 0],
+            ArrowRight: [1, 0],
+            ArrowUp: [0, -1],
+            ArrowDown: [0, 1],
+        }[e.key];
+        if (!way || !halved) return;
+        e.preventDefault();
+        const [x, y] = [way[0]!, way[1]!];
+        if (e.target === point) {
+            const on = pointOf(halved);
+            const step = Math.max(size.width, size.height) / 100;
+            putPoint({ x: on.x + x * step, y: on.y + y * step }, true);
+            return;
+        }
+        const [dx, dy] = lieOf(halved.diopterWay, size, frame);
+        const to = Math.atan2(dy, dx) + ((x + y) * 5 * Math.PI) / 180;
+        hears.subject(
+            { diopterWay: wayOf(Math.cos(to), Math.sin(to), size, frame) },
+            true,
+        );
+    });
 
     /** the cursor for a grip, by which way it pulls from the middle */
     function gripCursor(grip: Grip | null, x: number, y: number): string {
@@ -588,7 +704,16 @@ export function buildStage(hears: StageHears): Stage {
             return way === 'box'
                 ? { kind: 'box', x, y }
                 : { kind: 'scrub', x, y, from: zoom ?? fitted };
+        // the handle can hang off the picture
+        const mark = markAt(x, y);
+        if (mark && halved) {
+            const at = pointOf(halved);
+            return mark === 'point'
+                ? { kind: mark, x, y, at, was: halved.diopterAt }
+                : { kind: mark, x, y, at, was: halved.diopterWay };
+        }
         if (bending && on) return { kind: 'bend', x, y, from: frame };
+        if (moving && on) return { kind: 'shot', x, y };
         // a crop's edge can be held from just outside the photo
         const side = framing ? sideAt(e) : null;
         const edge = side && (side.x || side.y);
@@ -623,11 +748,17 @@ export function buildStage(hears: StageHears): Stage {
                 ? 'crosshair'
                 : bending
                   ? 'grab'
-                  : cursorOf(sideAt(e));
+                  : moving
+                    ? 'move'
+                    : cursorOf(sideAt(e));
+            const mark = drawing ? null : markAt(x, y);
+            node.style.cursor = mark ? 'grab' : '';
             canvas.style.cursor =
                 drawing && !borrowed
                     ? 'crosshair'
-                    : gripCursor(gripOf(x, y), x, y);
+                    : mark
+                      ? 'grab'
+                      : gripCursor(gripOf(x, y), x, y);
             return;
         }
         if ('x' in drag) {
@@ -687,6 +818,9 @@ export function buildStage(hears: StageHears): Stage {
                 hears.frame({ ...from, tip }, false);
                 return;
             }
+            case 'shot':
+                hears.moved(across(drag, x, y), false);
+                return;
             case 'line': {
                 const box = finder.getBoundingClientRect();
                 line.hidden = false;
@@ -723,6 +857,20 @@ export function buildStage(hears: StageHears): Stage {
                     false,
                 );
                 return;
+            case 'point':
+                putPoint(
+                    {
+                        x: drag.at.x + (x - drag.x) * step,
+                        y: drag.at.y + (y - drag.y) * step,
+                    },
+                    false,
+                );
+                return;
+            case 'handle': {
+                const at = under(x, y);
+                aim(at.x - drag.at.x, at.y - drag.at.y);
+                return;
+            }
             case 'turn': {
                 const now = angleAt(x, y);
                 // the short way round, so passing the back doesn't jump
@@ -774,6 +922,13 @@ export function buildStage(hears: StageHears): Stage {
                 setClose(zoom === null, under(x, y));
                 return;
             }
+            case 'shot':
+                if (moved)
+                    hears.moved(
+                        dropped ? across(was, e.clientX, e.clientY) : null,
+                        true,
+                    );
+                return;
             case 'bend':
             case 'crop':
                 if (moved) hears.frame(dropped ? frame : was.from, true);
@@ -804,6 +959,14 @@ export function buildStage(hears: StageHears): Stage {
                     hears.subject(dropped ? {} : { still, feather }, true);
                 return;
             }
+            case 'point':
+                if (moved)
+                    hears.subject(dropped ? {} : { diopterAt: was.was }, true);
+                return;
+            case 'handle':
+                if (moved)
+                    hears.subject(dropped ? {} : { diopterWay: was.was }, true);
+                return;
             case 'turn':
                 turn(dropped ? Math.round(was.angle / 90) : 0, was.angle);
                 return;
@@ -881,6 +1044,11 @@ export function buildStage(hears: StageHears): Stage {
             note.textContent = '';
             lay();
         },
+        resize: (next, as) => {
+            size = next;
+            frame = as;
+            lay();
+        },
         reframe: (next) => {
             frame = next;
             lay();
@@ -928,6 +1096,9 @@ export function buildStage(hears: StageHears): Stage {
             finder.classList.toggle('fs-bending', on);
             if (on) drawGrid();
         },
+        setMoving: (on) => {
+            moving = on;
+        },
         setDrawing: (on) => {
             drawing = on;
             canvas.style.cursor = '';
@@ -945,6 +1116,30 @@ export function buildStage(hears: StageHears): Stage {
             oval.style.height = `${(on.down * 2) / step}px`;
             oval.style.rotate = `${on.angle}deg`;
             feather.style.inset = `${fadeOf(look.feather) * -50}%`;
+        },
+        halve: (look) => {
+            halved = look;
+            halves.hidden = !look;
+            if (!look) return;
+            const on = pointOf(look);
+            const step = view.scale * sharpness();
+            const [x, y] = [(on.x - view.x) / step, (on.y - view.y) / step];
+            // a closer view may not reach it
+            if (
+                zoom !== null &&
+                (x < 0 ||
+                    y < 0 ||
+                    x * sharpness() > view.width ||
+                    y * sharpness() > view.height)
+            ) {
+                halves.hidden = true;
+                return;
+            }
+            const [dx, dy] = lieOf(look.diopterWay, size, frame);
+            halves.style.left = `${x}px`;
+            halves.style.top = `${y}px`;
+            halves.style.width = `${STEM}px`;
+            halves.style.rotate = `${degrees(Math.atan2(dy, dx))}deg`;
         },
         turn: (quarters) => turn(quarters),
         flip: (way) => flip(way),

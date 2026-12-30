@@ -27,23 +27,32 @@ const INKS: Record<FlareKind, Ink> = {
     star: [1, 0.9, 0.74],
 };
 
+/** where a place in the photo is in the picture: from its middle, in long sides */
+export function placeIn(
+    at: { x: number; y: number },
+    size: Size,
+    frame: Frame,
+): [number, number] {
+    const { width, height, from, turn } = framed(size, frame);
+    const x = at.x * size.width - from[0];
+    const y = at.y * size.height - from[1];
+    const long = Math.max(width, height);
+    return [
+        (turn[0] * x + turn[1] * y - width / 2) / long,
+        (turn[2] * x + turn[3] * y - height / 2) / long,
+    ];
+}
+
 /** null when there's none to draw */
 export function flareOf(look: Look, size: Size, frame: Frame): Flare | null {
     if (!look.flareOn || !look.flare) return null;
-    const { width, height, from, turn } = framed(size, frame);
-    const x = look.flareAt.x * size.width - from[0];
-    const y = look.flareAt.y * size.height - from[1];
-    const long = Math.max(width, height);
     const plain = look.flareHue === 0;
     // black and white film stays that way, until you choose a colour
     const grey = plain && styleOf(look.style).oneLayer;
     const [r, g, b] = wheel((look.flareHue * 1.8 + 360) % 360);
     return {
         kind: KINDS[look.flareKind],
-        at: [
-            (turn[0] * x + turn[1] * y - width / 2) / long,
-            (turn[2] * x + turn[3] * y - height / 2) / long,
-        ],
+        at: placeIn(look.flareAt, size, frame),
         bright: look.flare / 50,
         size: 0.4 + look.flareSize * 0.012,
         hue: look.flareHue / 200,

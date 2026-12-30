@@ -190,6 +190,41 @@ body {
     width: 100%;
 }
 
+/* it hangs from the left of the bar, unlike the others */
+.fs-recent-drop .fs-drop {
+    right: auto;
+    left: 0;
+    width: 340px;
+}
+
+/* four across, so all twenty fit without scrolling */
+.fs-recents {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.fs-recent {
+    display: block;
+    width: 100%;
+    height: 64px;
+    padding: 0;
+    border: 2px solid var(--fs-ink);
+    background: var(--fs-ink);
+    cursor: pointer;
+}
+
+.fs-recent img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.fs-recent[aria-current] {
+    outline: 3px solid var(--fs-accent);
+}
+
 /* a pile of plates, one for each change */
 .fs-pile {
     display: grid;
@@ -474,6 +509,49 @@ body {
     border: 2px solid #fff;
     border-radius: 50%;
     background: var(--fs-accent);
+}
+
+/* the diopter's point, and the handle that turns it */
+.fs-halves {
+    position: absolute;
+    height: 0;
+    transform-origin: 0 0;
+    border-top: 2px solid #fff;
+    filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8));
+    opacity: 0;
+    transition: opacity 0.15s;
+    pointer-events: none;
+}
+
+.fs-stage:hover .fs-halves,
+.fs-halves:focus-within,
+#app:has([data-effect='diopterOn']:hover) .fs-halves,
+#app:has([data-effect='diopterOn']:focus-within) .fs-halves {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .fs-halves {
+        opacity: 1;
+    }
+}
+
+.fs-halves b,
+.fs-halves i {
+    position: absolute;
+    top: -1px;
+    left: 0;
+    width: 16px;
+    height: 16px;
+    translate: -50% -50%;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: var(--fs-accent);
+}
+
+.fs-halves i {
+    left: 100%;
+    background: var(--fs-ink);
 }
 
 /* perspective: a grid that tips with the photo */
@@ -868,6 +946,62 @@ body {
     color: var(--fs-on-accent);
 }
 
+.fs-slots {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+}
+
+.fs-slot-key {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 52px;
+    padding: 0;
+    border: 2px solid var(--fs-ink);
+    border-bottom: 6px solid color-mix(in srgb, var(--fs-layer), #000 15%);
+    background: none;
+    color: var(--fs-ink);
+    cursor: pointer;
+    touch-action: none;
+}
+
+.fs-slot-key canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.fs-slot-key i {
+    display: none;
+    position: absolute;
+    inset: 0;
+    place-content: center;
+    font: 700 18px/1 var(--fs-text);
+}
+
+.fs-bare .fs-slot-key {
+    border-style: dashed;
+    border-bottom-style: solid;
+}
+
+.fs-bare .fs-slot-key i {
+    display: grid;
+}
+
+.fs-slot-key[aria-pressed='true'],
+.fs-over-it .fs-slot-key {
+    outline: 3px solid var(--fs-accent);
+}
+
+.fs-slot-key.fs-carried {
+    z-index: 2;
+    cursor: grabbing;
+    opacity: 0.85;
+    pointer-events: none;
+}
+
 /* over the name it's changing */
 .fs-rename {
     position: absolute;
@@ -1065,6 +1199,11 @@ body {
 .fs-title-row .fs-sub + .fs-btn,
 .fs-subject .fs-clear {
     margin-left: auto;
+}
+
+.fs-skin {
+    height: 30px;
+    padding-inline: 8px;
 }
 
 .fs-title-row .fs-key {
@@ -1605,6 +1744,11 @@ body {
 
     .fs-drop {
         right: 6px;
+    }
+
+    .fs-recent-drop .fs-drop {
+        left: 6px;
+        max-width: calc(100vw - 12px);
     }
 
     .fs-drop .fs-btn:not(.fs-key) {

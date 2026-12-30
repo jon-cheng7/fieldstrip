@@ -30,6 +30,7 @@ import { TONES, toneColour } from './preview.ts';
 import { buildRibber } from './ribber.ts';
 import { buildShaker } from './shaker.ts';
 import { buildSlider, buildValue } from './slider.ts';
+import type { Slots } from './slots.ts';
 import { buildSplitter } from './splitter.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
 import { buildSwatches } from './swatches.ts';
@@ -63,6 +64,8 @@ export interface Panel {
     frame(frame: Frame): void;
     /** the line is drawn, or given up */
     levelled(): void;
+    /** a trichrome's shot is to be dragged, so nothing else is */
+    moving(): void;
     /** the subject's ellipse is drawn */
     drawn(): void;
     /** shows a part's menu; null once the camera is shut */
@@ -94,12 +97,9 @@ const heading = (name: string): Control => ({
     sync: () => {},
 });
 
-function choice<K extends 'grain' | 'format' | 'flareKind' | 'splitKind'>(
-    name: string,
-    key: K,
-    options: [Look[K], string][],
-    change: Change,
-): Control {
+function choice<
+    K extends 'grain' | 'format' | 'flareKind' | 'splitKind' | 'prismKind',
+>(name: string, key: K, options: [Look[K], string][], change: Change): Control {
     const row = keyRow(name, options, (value) =>
         change({ [key]: value }, true),
     );
@@ -115,6 +115,8 @@ function effect(
         | 'flareOn'
         | 'oilOn'
         | 'ribsOn'
+        | 'prismOn'
+        | 'diopterOn'
         | 'halationOn'
         | 'grainOn',
     off: 'folds' | 'greys',
@@ -127,8 +129,15 @@ function effect(
         change({ [key]: tick.checked }, true),
     );
     const body = el('fieldset', 'fs-set', ...inside.map((c) => c.node));
+    const node = el(
+        'div',
+        '',
+        el('label', 'fs-sub fs-switch', name, tick),
+        body,
+    );
+    node.dataset.effect = key;
     return {
-        node: el('div', '', el('label', 'fs-sub fs-switch', name, tick), body),
+        node,
         sync: (look) => {
             tick.checked = look[key];
             if (off === 'folds') body.hidden = !look[key];
@@ -178,7 +187,7 @@ function fileName(name: string): HTMLElement {
     return node;
 }
 
-/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `dropper` picks colours, which `only` shows; `sun` puts the flare on a light; `glide` moves the sliders to a look */
+/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `skin` picks the skin, `balance` finds the white balance, `dropper` picks colours, which `only` shows; `sun` puts the flare on a light; `glide` moves the sliders to a look */
 export function buildPanel(
     parts: HTMLElement,
     cards: HTMLElement,
@@ -187,10 +196,14 @@ export function buildPanel(
     wear: (finish: FinishName) => void,
     handling: Handling,
     auto: HTMLElement,
+    skin: () => void,
+    balance: HTMLButtonElement,
     dropper: HTMLButtonElement,
     only: (swatch: Swatch | null) => void,
     sun: HTMLButtonElement,
+    prism: HTMLButtonElement,
     glide: (part: Partial<Look>) => void,
+    slots: Slots,
 ): Panel {
     const canvas = el('canvas', 'fs-chart');
     canvas.width = TONES * 4;
@@ -299,6 +312,21 @@ export function buildPanel(
         ],
         change,
     );
+    const prismKind = choice(
+        'Kind of prism',
+        'prismKind',
+        [
+            ['repeat', 'Repeat'],
+            ['mirror', 'Mirror'],
+            ['swirl', 'Swirl'],
+        ],
+        change,
+    );
+    const prismSlices = keyRow<number>(
+        'Slices',
+        [3, 4, 5, 6, 8, 12].map((n) => [n, String(n)]),
+        (value) => change({ prismSlices: value }, true),
+    );
     const controls: Record<Exclude<PartName, 'body'>, Control[]> = {
         filter: [
             slider('Shift', 'shift', -100, change),
@@ -315,13 +343,21 @@ export function buildPanel(
             slider('Clarity', 'clarity', -100, change),
             slider('Sharpen', 'sharpen', 0, change),
             slider('Dehaze', 'dehaze', -100, change),
-            heading('Colour'),
+            {
+                node: el(
+                    'div',
+                    'fs-title-row',
+                    el('h3', 'fs-sub', 'Colour'),
+                    balance,
+                ),
+                sync: () => {},
+            },
             slider('Temp', 'warmth', -100, change),
             slider('Tint', 'tint', -100, change),
             slider('Saturation', 'saturation', -100, change),
             heading('Colour grading'),
             buildGrader(change, glide),
-            buildSwatches(dropper, change, only),
+            buildSwatches(skin, dropper, change, only),
         ],
         shutter: [
             heading('Long exposure'),
@@ -371,6 +407,31 @@ export function buildPanel(
                 slider('Strength', 'oil', 0, change),
                 slider('Bands', 'oilBands', 0, change),
                 slider('Hue', 'oilHue', -100, change),
+            ),
+            effect(
+                'Prism',
+                'prismOn',
+                'folds',
+                change,
+                {
+                    node: el('div', 'fs-pair', prismKind.node, prism),
+                    sync: prismKind.sync,
+                },
+                {
+                    node: prismSlices.node,
+                    sync: (look) => prismSlices.press(look.prismSlices),
+                },
+                slider('Clear', 'prismSize', 0, change),
+                slider('Turn', 'prismTurn', -100, change),
+                slider('Rainbow', 'prismFringe', 0, change),
+            ),
+            effect(
+                'Diopter',
+                'diopterOn',
+                'folds',
+                change,
+                slider('Zoom', 'diopter', 0, change),
+                slider('Blur', 'diopterBlur', 0, change),
             ),
             effect(
                 'Ribbed',
@@ -485,7 +546,10 @@ export function buildPanel(
     );
     tilt.addEventListener('dblclick', () => handling.tilt(0, true));
     const setLevelling = (on: boolean): void => {
-        if (on) setBending(false);
+        if (on) {
+            setBending(false);
+            slots.release();
+        }
         levelKey.setAttribute('aria-pressed', String(on));
         handling.level(on);
     };
@@ -498,7 +562,10 @@ export function buildPanel(
     levelKey.title = 'Draw along the horizon';
     levelKey.setAttribute('aria-label', levelKey.title);
     const setBending = (on: boolean): void => {
-        if (on) setLevelling(false);
+        if (on) {
+            setLevelling(false);
+            slots.release();
+        }
         bendKey.setAttribute('aria-pressed', String(on));
         handling.bend(on);
     };
@@ -605,6 +672,18 @@ export function buildPanel(
                 'oil',
                 'oilBands',
                 'oilHue',
+                'prismOn',
+                'prismKind',
+                'prismAt',
+                'prismSlices',
+                'prismSize',
+                'prismTurn',
+                'prismFringe',
+                'diopterOn',
+                'diopterAt',
+                'diopterWay',
+                'diopter',
+                'diopterBlur',
                 'ribsOn',
                 'ribs',
                 'ribsWay',
@@ -654,6 +733,8 @@ export function buildPanel(
             moves,
             el('label', 'fs-sub fs-switch', 'Border', bordered),
             borderBody,
+            el('h3', 'fs-sub', 'Trichrome'),
+            slots.node,
             facts,
             el('h3', 'fs-sub', 'Finish'),
             finish.node,
@@ -688,6 +769,7 @@ export function buildPanel(
             if (part !== 'body') {
                 setLevelling(false);
                 setBending(false);
+                slots.release();
             }
             if (part !== 'shutter') setDrawing(false);
             if (!part) return;
@@ -708,6 +790,10 @@ export function buildPanel(
             tiltValue.show(`${frame.tilt.toFixed(1).replace('-', '−')}°`);
         },
         levelled: () => setLevelling(false),
+        moving: () => {
+            setLevelling(false);
+            setBending(false);
+        },
         drawn: () => setDrawing(false),
         wear: finish.press,
         describe: (photo) => {

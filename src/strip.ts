@@ -57,6 +57,8 @@ export interface Strip {
     node: HTMLElement;
     sync(look: Look): void;
     draw(photo: Photo, look: Look, frame: Frame): void;
+    /** the photo as it stands, small, for the Recent list */
+    picture(photo: Photo, look: Look, frame: Frame): string;
 }
 
 export interface StripHears {
@@ -234,13 +236,13 @@ export function buildStrip(hears: StripHears): Strip {
         );
     }
 
-    /** `wait` is how long until it melts in, or null to change at once */
-    function put(
-        card: Card,
+    /** draws a thumbnail of the photo as it's framed */
+    function trimmed(
+        canvas: HTMLCanvasElement,
+        ctx: CanvasRenderingContext2D,
         image: ImageData,
         photo: Photo,
         frame: Frame,
-        wait: number | null,
     ): void {
         const { width, height, from, turn } = framed(photo, frame);
         const small = LONG / Math.max(width, height);
@@ -250,6 +252,28 @@ export function buildStrip(hears: StripHears): Strip {
         flat.width = image.width;
         flat.height = image.height;
         pen(flat).putImageData(image, 0, 0);
+        canvas.width = Math.max(1, Math.round(width * small));
+        canvas.height = Math.max(1, Math.round(height * small));
+        // the framing run backwards, from photo to picture
+        ctx.setTransform(
+            (a * small) / shrunk,
+            (c * small) / shrunk,
+            (b * small) / shrunk,
+            (d * small) / shrunk,
+            -(a * from[0] + b * from[1]) * small,
+            -(c * from[0] + d * from[1]) * small,
+        );
+        ctx.drawImage(flat, 0, 0);
+    }
+
+    /** `wait` is how long until it melts in, or null to change at once */
+    function put(
+        card: Card,
+        image: ImageData,
+        photo: Photo,
+        frame: Frame,
+        wait: number | null,
+    ): void {
         if (wait !== null) {
             card.was.width = card.canvas.width;
             card.was.height = card.canvas.height;
@@ -262,18 +286,7 @@ export function buildStrip(hears: StripHears): Strip {
                 fill: 'backwards',
             });
         }
-        card.canvas.width = Math.max(1, Math.round(width * small));
-        card.canvas.height = Math.max(1, Math.round(height * small));
-        // the framing run backwards, from photo to picture
-        card.ctx.setTransform(
-            (a * small) / shrunk,
-            (c * small) / shrunk,
-            (b * small) / shrunk,
-            (d * small) / shrunk,
-            -(a * from[0] + b * from[1]) * small,
-            -(c * from[0] + d * from[1]) * small,
-        );
-        card.ctx.drawImage(flat, 0, 0);
+        trimmed(card.canvas, card.ctx, image, photo, frame);
     }
 
     /** a saved look only changes with the photo, its framing and its subject */
@@ -301,6 +314,23 @@ export function buildStrip(hears: StripHears): Strip {
     return {
         node,
         sync,
+        picture: (photo, look, frame) => {
+            const { image } = paint(
+                photo.thumb,
+                photo.levels,
+                look,
+                photo.stage,
+            );
+            const canvas = el('canvas');
+            trimmed(
+                canvas,
+                pen(canvas),
+                moved(image, photo, look, frame),
+                photo,
+                frame,
+            );
+            return canvas.toDataURL('image/jpeg', 0.8);
+        },
         draw: (photo, look, frame) => {
             if (last?.photo !== photo) drawnMine = '';
             last = { photo, look, frame };

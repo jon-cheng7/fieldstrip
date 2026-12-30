@@ -26,8 +26,9 @@ function becomes(swatch: Swatch): string {
     return cssOf(rgb.map((v) => v * 255));
 }
 
-/** `dropper` drags onto the photo to add one; `only` shows just the part a swatch reaches */
+/** `skin` finds the skin and adds it; `dropper` drags onto the photo to add one; `only` shows just the part a swatch reaches */
 export function buildSwatches(
+    skin: () => void,
     dropper: HTMLButtonElement,
     change: (part: Partial<Look>, done: boolean) => void,
     only: (swatch: Swatch | null) => void,
@@ -52,6 +53,8 @@ export function buildSwatches(
     // a drag that ends where it began changes nothing, so it's let go here
     for (const end of ['pointerup', 'pointercancel', 'focusout'])
         range.addEventListener(end, () => only(null));
+    const skinKey = button('Skin', skin, 'fs-btn fs-skin');
+    skinKey.title = 'Lighten the skin';
     const remove = clearKey('Remove colour', () =>
         change({ swatches: swatches.filter((_, i) => i !== held) }, true),
     );
@@ -70,7 +73,7 @@ export function buildSwatches(
     function show(): void {
         tray.hidden = !swatches.length;
         remove.hidden = !swatches.length;
-        dropper.disabled = swatches.length >= MOST;
+        skinKey.disabled = dropper.disabled = swatches.length >= MOST;
         while (chips.children.length > swatches.length)
             chips.lastElementChild!.remove();
         while (chips.children.length < swatches.length) {
@@ -100,6 +103,7 @@ export function buildSwatches(
                 'div',
                 'fs-title-row',
                 el('h3', 'fs-sub', 'Selective colour'),
+                skinKey,
                 dropper,
                 remove,
             ),

@@ -2,13 +2,20 @@
 
 A photo editor in the browser, built around strong styles, quick edits and grain. Photos never leave the device.
 
-The photo you're on, its edits and its history are kept in the browser, so a refresh or a closed tab brings them back. Only one is kept: opening another photo replaces it.
+The photo you're on, its edits and its history are kept in the browser, so a refresh or a closed tab brings them back. **Recent** holds the last 20 photos you worked on: press one to go back to it, with its edits and history just as you left them, or its × to remove it. They live in this browser alone, and clearing its site data clears them, so keep your originals. If the browser runs short of room, it keeps fewer.
 
 ## Trichrome
 
 Open or drop three shots of the same scene together, and they merge into one photo: red from the first, green from the second and blue from the third, in the order of their file names. Whatever stayed still keeps its own colours, and whatever moved, such as waves, clouds or people, comes apart into bright ones. It's how some of the first colour photos were made, and what a Harris shutter does.
 
-Shots taken by hand are lined up first, for sliding, turning and a little zoom, and the edges they don't share are trimmed. If one came out a little brighter than the others, it's dimmed to match. A tripod or a quick burst still works best. The merged photo is edited and kept like any other.
+The **Trichrome** slots in the camera's Body menu hold the red, green and blue shots.
+
+- **Fill:** press an empty slot to choose its photo. On an ordinary photo, the other two colours come from the photo itself. Choose three together to start afresh
+- **Move:** press a full slot, then drag on the photo. The arrow keys nudge it by a pixel, or by ten with Shift. Double-click the slot to line it up again
+- **Swap:** drag one slot onto another
+- **Remove:** press its ×. That colour stays dark until you fill the slot again
+
+Shots taken by hand are lined up first, for sliding, turning and a little zoom, and the edges they don't share are trimmed. If one came out a little brighter than the others, it's dimmed to match. A tripod or a quick burst still works best. The merged photo is edited like any other, and all its shots are kept with it.
 
 ## The grain
 
@@ -48,9 +55,11 @@ Turning and flipping by drag need the Pan tool, with the whole photo showing. Th
 
 ## History and export
 
-Every finished change goes on the pile on the History button, with undone ones left hollow. Open it to jump to any of them. Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Opening another photo starts it fresh, with no edits and a new pile. To carry your settings over, save them as a look first.
+Every finished change goes on the pile on the History button, with undone ones left hollow. Open it to jump to any of them. Ctrl+Z undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Opening another photo starts it fresh, with no edits and a new pile. If it's one of your recent photos, its old edits are on the pile too, and an undo brings them back. A photo is known by what's in its file, so it can be renamed or moved, but a resized, edited or re-saved copy counts as a new one. A new photo that looks like a recent one, such as the next shot in a burst or a smaller copy, starts fresh too, with that one's edits an undo away. To carry your settings over, save them as a look first.
 
 Export saves a JPEG or PNG, at full size or 2048 pixels long for sharing. With two pages, that's the size of each.
+
+**Wide colour** labels the file as Display P3, so phones and other wide-colour screens show it as rich as a wide-gamut monitor does while you edit. **Standard** labels it as sRGB, for printing, or if you edit on a standard or calibrated screen. The numbers in the file are the same either way.
 
 ## The camera
 
@@ -72,7 +81,7 @@ The parts are also icons along the top of the menu, for swapping between menus w
 
 - **Filter:** your photo in every style, and the style's shift and strength. **Save look** keeps all your settings as a card of your own, but not the framing or the subject. Double-click its name to change it
 - **Lens:** every tweak to the photo: exposure, contrast, midtones, highlights, shadows, clarity, sharpen, dehaze, temp, tint and saturation. Tint takes a green cast off indoor light, or a pink one. Sharpen works on the finest detail at the size you're looking at, so click the photo for true size to judge a full-size export. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are below
-- **Shutter:** effects: long exposure, colour split, lens flare, oil film, ribbed glass, light leaks and vignette, as below. They always come after the style and everything in Lens
+- **Shutter:** effects: long exposure, colour split, lens flare, oil film, prism, diopter, ribbed glass, light leaks and vignette, as below. They always come after the style and everything in Lens
 - **Film:** grain, and halation: the glow film gives bright lights
 - **Body:** crop, level, perspective, turn and flip, border, the photo's details, the finish, and starting over
 
@@ -84,11 +93,15 @@ The parts are also icons along the top of the menu, for swapping between menus w
 
 **Subject** keeps something out of both. Press the pencil beside its name and drag an ellipse over it, corner to corner. The pencil then becomes a ×, to clear it and draw again. On the photo, drag the dot to move it, the solid line to resize it, or the dashed line to feather it; **Feather** does the same from the menu. **Invert** streaks and splits only what's inside it.
 
-Lens flare, Oil film, Ribbed, Light leak and Vignette fold away until you tick them. Unticked, each keeps its settings for next time.
+Lens flare, Oil film, Prism, Diopter, Ribbed, Light leak and Vignette fold away until you tick them. Unticked, each keeps its settings for next time.
 
 **Lens flare** is a bright light bouncing about inside the lens. Drag the little sun onto a light in your photo, or past its edge for one just out of shot; it stays there however you crop or turn it, or straighten its perspective. **Ghosts** throws a line of reflections through the middle of the picture, **Streak** is the long blue line of a cinema lens, and **Star** gives the light sharp rays. The style thumbnails don't show it.
 
 **Oil film** is the rainbow sheen of petrol on water. Its colours follow the photo's own light and shapes, so they bend round things. **Bands** is how many times the rainbow repeats, and **Hue** makes the film thinner or thicker, which moves the colours along. The style thumbnails don't show it.
+
+**Prism** keeps one spot clear and cuts the rest into slices. Drag the little prism onto your subject, and it stays there however you crop. **Repeat** shows the subject again in every slice, and **Mirror** makes a kaleidoscope; with **Clear** at 0 it fills the picture. **Swirl** picks out the lights in a dark photo, such as fairy lights or street lamps, and repeats them in streaking rings round your subject, adding their light to the photo. The number keys set how many rings, and **Turn** which way they wander. **Rainbow** spreads the colours, as thick glass does.
+
+**Diopter** is half a close-up lens over one side of the picture, which it enlarges and softens. Drag its point on the photo to place the edge, and the handle beside it to turn it. The point stays on the same part of the photo however you crop. Real ones focus on something near; a photo is already focused, so this one can't sharpen what was blurred. The style thumbnails show neither the prism nor the diopter.
 
 **Ribbed** puts fluted glass in front of the picture, which slices it into strips. Drag the knob round to turn the ribs, and out to widen them. The style thumbnails don't show it.
 
@@ -96,18 +109,24 @@ Lens flare, Oil film, Ribbed, Light leak and Vignette fold away until you tick t
 
 **Vignette**, last, darkens the picture's edges with **Amount** below 0, and pales them above it. **Size** is how far in it comes. It follows the crop.
 
+Colours keep their hue however far you push **Exposure** and **Contrast**: a bright orange pales towards white, as it does on film, where it would otherwise turn yellow. **Saturation** brings up dull colours more than strong ones, goes easy on skin, and makes strong colours deeper, not brighter.
+
+The dropper beside **Colour**, in the Lens menu, sets the white balance. Drag it onto something that should be grey or white, and Temp and Tint move to make it so.
+
 **Colour grading**, in the Lens menu, tints the shadows, midtones and highlights apart. Each has a dot on the colour wheel: drag it towards a colour, further out for a stronger tint, or double-click to put it back. A tint doesn't change how bright anything looks, and pure black and white stay clean.
 
 Four ready-made grades move the dots for you: Naturalistic, Teal and orange, Pastel and Bleach bypass. Change them from there, or press one again to clear it. They're listed in `src/grade.ts`, to edit by hand.
 
 - **Brightness** lifts or darkens the tones in hand; lifted shadows look faded
-- **Vividness** is how strong all the photo's own colours are, under the tints
+- **Strength** eases the whole grade in or out, a ready-made one too
 - **Balance** decides how many tones count as highlights, and how many as shadows
 - **Blending** is how softly the three run together
 
 It comes after the style and any selective colour, so it works with both.
 
 **Selective colour**, in the Lens menu, changes one colour and leaves the rest. Drag the dropper across from its name onto a colour in the photo: everything it won't touch goes grey, so you can see what you'd get. Let go to keep it as a swatch, with its own hue, saturation, lightness and range. There's room for eight. They work on the colours you see, after the style, so a colour picked in one style may not be there in another.
+
+**Skin**, beside the dropper, finds the skin in the photo and adds it as a swatch, a little lighter and less orange, and more gently on deeper skin. The sliders are there to change it. It goes by colour alone, inside the crop, so sand or wood can fool it: use the dropper then, or for a second person with other skin.
 
 **Auto**, beside the tone chart, moves the sliders to suit your photo and its style, then leaves them to you: exposure, midtones, highlights, shadows, contrast, saturation and shift. One undo puts them all back. It goes by what's inside the crop.
 
@@ -139,6 +158,7 @@ pnpm dev
 
 - `src/main.ts`: puts the page together; the top bar, compare, opening photos
 - `src/trichrome.ts`: merges three shots into one photo
+- `src/slots.ts`: the trichrome's three slots
 - `src/align.ts`: lines up shots taken by hand
 - `src/stage.ts`: the photo, and everything done by dragging it
 - `src/tools.ts`: the tool bar, and the options beside each tool
@@ -146,6 +166,9 @@ pnpm dev
 - `src/border.ts`: the border's size and colours
 - `src/history.ts`: every change, in order, and its name
 - `src/save.ts`: the export panel
+- `src/recent.ts`: the Recent list
+- `src/alike.ts`: tells when two photos look alike
+- `src/label.ts`: labels a saved file with what its colours mean
 - `src/drop.ts`: a panel that drops from the top bar
 - `src/keys.ts`: a row of keys to choose from
 - `src/strip.ts`: the photo in every style and saved look
@@ -164,6 +187,7 @@ pnpm dev
 - `src/auto.ts`: finds where Auto should move the sliders
 - `src/meter.ts`: the button with a ring that drags off it, for Auto and for picking colours
 - `src/swatches.ts`: the colours picked off the photo, and their sliders
+- `src/skin.ts`: finds the skin in a photo
 - `src/recolour.ts`: changes one colour and leaves the rest
 - `src/streak.ts`: the long exposure, and its small copy for the thumbnails
 - `src/shaker.ts`: the long exposure pad
@@ -174,18 +198,19 @@ pnpm dev
 - `src/flare.ts`: the lens flare
 - `src/leak.ts`: the light leak
 - `src/leaker.ts`: the light leak pad
-- `src/glass.ts`: ribbed glass
+- `src/glass.ts`: the prism, the diopter and ribbed glass
 - `src/ribber.ts`: the ribbed glass pad
 - `src/grade.ts`: tints the shadows, midtones and highlights
 - `src/grader.ts`: the grading pad, and its sliders
 - `src/slider.ts`: one slider
 - `src/films.ts`: looks colours up in the films' tables, in `src/films/`
+- `src/light.ts`: exposure, white balance, contrast, saturation and midtones, for the thumbnails; it matches the shader
 - `src/clarity.ts`: finds the shapes in a photo, for Clarity and the oil film
 - `src/haze.ts`: finds how thick the haze is across a photo, for Dehaze
 - `src/halation.ts`: gathers the bright light in a photo, for the glow
 - `src/grain.ts`: grows the film grain, in `src/grain.worker.ts` so the page stays smooth
 - `src/preview.ts`: the same colours without the grain, for the thumbnails and the tone chart
 - `src/bend.ts`: perspective, by tipping the photo
-- `src/work.ts`: keeps the photo and its history between visits
+- `src/work.ts`: keeps the last 20 photos and their histories between visits
 - `src/photo.ts`: opens a photo and makes its smaller copies; also draws the test card
 - `src/icons.ts`: pixel icons, one character per pixel

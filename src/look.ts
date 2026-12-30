@@ -19,6 +19,10 @@ export interface Swatch {
 /** the colours slide apart, turn against each other, or each drift on their own */
 export type SplitKind = 'shift' | 'twist' | 'warp';
 
+/** the slices each repeat the clear spot, or mirror one another as in a kaleidoscope.
+ *  A swirl has no slices: it repeats the photo's lights in growing rings */
+export type PrismKind = 'repeat' | 'mirror' | 'swirl';
+
 export type FlareKind = 'ghosts' | 'streak' | 'star';
 
 export interface Oval {
@@ -64,6 +68,8 @@ export interface Look {
     brightLight: number;
     /** how strong every colour is, under the tints */
     vivid: number;
+    /** how much of the grading shows, 0-100 */
+    graded: number;
     /** above 0, more of the tones count as highlights */
     balance: number;
     /** how softly the regions run together */
@@ -101,6 +107,23 @@ export interface Look {
     oilBands: number;
     /** thinner below 0, thicker above */
     oilHue: number;
+    prismOn: boolean;
+    prismKind: PrismKind;
+    /** the middle of the clear spot, as shares of the photo's width and height */
+    prismAt: { x: number; y: number };
+    /** or a swirl's rings */
+    prismSlices: number;
+    prismSize: number;
+    /** -100 and 100 are half a slice each way, or half the way round for a mirror or a swirl */
+    prismTurn: number;
+    prismFringe: number;
+    diopterOn: boolean;
+    /** a point on its edge, as shares of the photo's width and height */
+    diopterAt: { x: number; y: number };
+    /** which side of the photo it covers, in degrees anticlockwise from the right */
+    diopterWay: number;
+    diopter: number;
+    diopterBlur: number;
     ribsOn: boolean;
     ribs: number;
     /** degrees anticlockwise from the right; the ribs run across it */
@@ -170,6 +193,7 @@ export const START: Look = {
     brightTint: 0,
     brightLight: 0,
     vivid: 0,
+    graded: 100,
     balance: 0,
     blend: 50,
     streak: 0,
@@ -194,6 +218,18 @@ export const START: Look = {
     oil: 50,
     oilBands: 60,
     oilHue: 0,
+    prismOn: false,
+    prismKind: 'repeat',
+    prismAt: { x: 0.5, y: 0.5 },
+    prismSlices: 6,
+    prismSize: 40,
+    prismTurn: 0,
+    prismFringe: 15,
+    diopterOn: false,
+    diopterAt: { x: 0.5, y: 0.6 },
+    diopterWay: 270,
+    diopter: 40,
+    diopterBlur: 40,
     ribsOn: false,
     ribs: 50,
     ribsWay: 0,
