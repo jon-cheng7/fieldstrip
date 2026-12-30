@@ -1,7 +1,9 @@
-// The tool bar: what a drag on the photo does. A tool with options opens them beside it, and Compare has a bar of its own above
+// The tool bar: what a drag on the photo does. A tool with options opens them beside it, and Compare has a bar of its own above.
+// Phones only have Grab, and two ways to compare: pinching zooms, and a drag moves the photo
 
 import { button, el } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
+import { phone } from './touch.ts';
 
 export type Tool = 'pan' | 'zoom' | 'grab';
 /** the ways the zoom tool can work */
@@ -60,6 +62,8 @@ function withWays<T>(
     open(on: boolean): void;
     shut(): void;
     press(way: T): void;
+    /** takes one of the ways away, or puts it back */
+    hide(way: T, on: boolean): void;
 } {
     let hovered = false;
     let leaving = 0;
@@ -111,6 +115,9 @@ function withWays<T>(
             for (const w of ways)
                 w.node.setAttribute('aria-pressed', String(w.way === way));
         },
+        hide: (way, on) => {
+            for (const w of ways) if (w.way === way) w.node.hidden = on;
+        },
     };
 }
 
@@ -139,7 +146,9 @@ export function buildTools(
     const zooms = withWays(zoom, 'Ways to zoom', ZOOM_WAYS, pickWay);
     const grab = toolKey('Grab', 'hold G', 'grab', () => {
         close();
-        pick('grab');
+        // without Pan beside it, it's put down by pressing it again
+        const held = grab.getAttribute('aria-pressed') === 'true';
+        pick(phone.matches && held ? 'pan' : 'grab');
     });
     const compare = toolKey('Compare', 'hold \\', 'compare', () => {
         const on = !comparing;
@@ -158,6 +167,13 @@ export function buildTools(
         },
     );
     compares.press(last);
+
+    const suit = (): void => {
+        pan.hidden = zooms.node.hidden = phone.matches;
+        compares.hide('beside', phone.matches);
+    };
+    phone.addEventListener('change', suit);
+    suit();
 
     const bar = el('div', 'fs-tools', pan, zooms.node, grab);
     bar.setAttribute('role', 'toolbar');

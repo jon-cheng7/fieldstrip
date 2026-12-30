@@ -3,6 +3,11 @@
 /** a finger is the main way to point here, as on a phone or a tablet */
 export const isFinger = (): boolean => matchMedia('(pointer: coarse)').matches;
 
+/** a phone, either way up */
+export const phone = matchMedia(
+    '(pointer: coarse) and (max-width: 760px), (pointer: coarse) and (max-height: 500px)',
+);
+
 /** iPhones and iPads, which call themselves Macs */
 export const isApple = (): boolean =>
     /iPhone|iPad|iPod/.test(navigator.userAgent) ||

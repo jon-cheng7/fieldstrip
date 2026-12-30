@@ -1121,6 +1121,8 @@ export function buildStage(hears: StageHears): Stage {
                 const edge = figure.getBoundingClientRect();
                 if (x < edge.left || x > edge.right) return;
                 if (y < edge.top || y > edge.bottom) return;
+                // fingers pinch to zoom, and tap by accident
+                if (e.pointerType === 'touch') return;
                 setClose(zoom === null, under(x, y));
                 return;
             }

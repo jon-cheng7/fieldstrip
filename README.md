@@ -39,7 +39,7 @@ Film grain isn't laid over the picture; the picture is made of it. When the page
 - **Format:** 16mm is coarser than 35mm, and 120 is finer
 - **Speckle** adds the grain before the style's colours, so it bursts into flecks, or plain ones where the style keeps the photo's own colours; **Dither** is a printed dot pattern
 
-Shrinking a photo averages its grain away. Click the photo to see the grain at its true size.
+Shrinking a photo averages its grain away. Click the photo, or pinch it, to see the grain at its true size.
 
 ## Zoom
 
@@ -55,8 +55,9 @@ Shrinking a photo averages its grain away. Click the photo to see the grain at i
     - **Scrub:** drag right to zoom in and left to zoom out, about the spot you grabbed
     - **Box:** drag a box round something to fill the stage with it
 - **Grab**, below that, changes the light where you point. Drag up on the photo to lighten tones like the one you're on, or down to darken them. Dark ones move Shadows, light ones Highlights and those between Midtones. Hold G to borrow it
-- **By touch:** two fingers zoom and move the photo, a tap goes to true size and back, and a finger resting on it shows the original
-- **The zoom button:** shows the size now. Phones go without it. Click it, or the photo, for true size and back
+- **By touch:** two fingers zoom and move the photo, stopping off at true size, and a finger resting on it shows the original. Once zoomed, one finger moves it too
+- **On phones** there's no Pan, Zoom or Side by side. Press Grab again to put it down
+- **The zoom button:** shows the size now. Phones go without it. Click it, or click the photo with a mouse, for true size and back
 
 While the camera's body is in hand, the photo stays fitted for cropping.
 
