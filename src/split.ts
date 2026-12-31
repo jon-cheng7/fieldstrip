@@ -3,7 +3,7 @@
 // Twist turns them round the middle instead, and Warp lets each drift by itself
 
 import type { Look, SplitKind } from './look.ts';
-import { stirred } from './subject.ts';
+import { stirred, type Ground } from './masks.ts';
 
 /** how far red goes at most, as a share of the picture's long side */
 const FURTHEST = 0.06;
@@ -68,10 +68,11 @@ export function drift(
 const mirrored = (v: number, size: number): number =>
     size - Math.abs(size - Math.abs(v));
 
-/** splits a small copy of the photo; `turn` goes from the picture to the photo, and `long` is the picture's long side and `middle` its middle, in the copy's pixels. Matches apart() in develop.glsl */
+/** splits a small copy of the photo, whose masks go by `ground`; `turn` goes from the picture to the photo, and `long` is the picture's long side and `middle` its middle, in the copy's pixels. Matches apart() in develop.glsl */
 export function splitUp(
     image: ImageData,
     look: Look,
+    ground: Ground,
     turn: ArrayLike<number>,
     long: number,
     middle: [number, number] = [image.width / 2, image.height / 2],
@@ -80,7 +81,7 @@ export function splitUp(
     const { width, height, data } = image;
     const split = splitOf(look, long);
     const [ta, tb, tc, td] = [turn[0]!, turn[1]!, turn[2]!, turn[3]!];
-    const moves = stirred(look, image);
+    const moves = stirred(look, image, ground);
     const made = new ImageData(new Uint8ClampedArray(data), width, height);
     const place = (v: number, size: number): number =>
         Math.min(size - 1, Math.max(0, Math.floor(mirrored(v, size))));

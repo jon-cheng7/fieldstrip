@@ -7,6 +7,7 @@ import { grading } from './grade.ts';
 import { clearing } from './haze.ts';
 import { lighting } from './light.ts';
 import type { Look } from './look.ts';
+import { layering } from './masks.ts';
 import { recolouring } from './recolour.ts';
 import {
     hushed,
@@ -152,6 +153,7 @@ export function paint(
     const own = ownLight(style);
     const recolour = recolouring(look.swatches);
     const grade = grading(look);
+    const layers = layering(look, source, { stage: photo, levels });
 
     const rgb = [0, 0, 0];
     /** puts a place's light in `rgb` */
@@ -182,15 +184,17 @@ export function paint(
         const seen = own ? luma(r, g, b) : tone;
         tones[Math.min(TONES - 1, Math.floor(seen * TONES))]!++;
 
+        const filter = strength * (layers.filter?.[p] ?? 1);
         if (table) {
             const placed = (v: number): number =>
                 clamp((own ? v : (v - levels.low) / span) + shift);
             expose(table, placed(r), placed(g), placed(b), rgb);
-            rgb[0] = r + (rgb[0]! - r) * strength;
-            rgb[1] = g + (rgb[1]! - g) * strength;
-            rgb[2] = b + (rgb[2]! - b) * strength;
+            rgb[0] = r + (rgb[0]! - r) * filter;
+            rgb[1] = g + (rgb[1]! - g) * filter;
+            rgb[2] = b + (rgb[2]! - b) * filter;
             recolour?.(rgb);
             grade?.(rgb);
+            layers.light?.(rgb, p);
             to[i] = rgb[0]! * 255;
             to[i + 1] = rgb[1]! * 255;
             to[i + 2] = rgb[2]! * 255;
@@ -200,7 +204,7 @@ export function paint(
 
         const at = Math.round(clamp(tone + shift) * 255) * 3;
         const red = clamp((r - Math.max(g, b)) * 3) * style.keepReds;
-        const paintUp = (1 - Math.max(style.keep, red)) * strength;
+        const paintUp = (1 - Math.max(style.keep, red)) * filter;
         const leaf = leaves ? leaves[p]! : 0;
         const rim = rims ? rims[p]! * (1 - leaf) : 0;
         const quiet = leaf
@@ -217,6 +221,7 @@ export function paint(
         rgb[2] = inked(b, 2);
         recolour?.(rgb);
         grade?.(rgb);
+        layers.light?.(rgb, p);
 
         to[i] = rgb[0]! * 255;
         to[i + 1] = rgb[1]! * 255;

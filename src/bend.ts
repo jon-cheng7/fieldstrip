@@ -53,7 +53,7 @@ export const isTipped = ({ x, y }: Tip): boolean => x !== 0 || y !== 0;
 export const isNear = ({ x, y }: { x: number; y: number }): boolean =>
     Math.abs(x - 0.5) <= 0.75 && Math.abs(y - 0.5) <= 0.75;
 
-function through(g: Grid, [x, y]: Point): Point {
+export function through(g: Grid, [x, y]: Point): Point {
     const z = g[2] * x + g[5] * y + g[8];
     return [(g[0] * x + g[3] * y + g[6]) / z, (g[1] * x + g[4] * y + g[7]) / z];
 }
@@ -173,7 +173,7 @@ export function tipped(tip: Tip, size: Size, dx: number, dy: number): Tip {
     return { x: turn(tip.x, dx, dy), y: turn(tip.y, dy, dx) };
 }
 
-/** keeps an ellipse on the same thing when the photo is tipped */
+/** keeps a place on the same thing when the photo is tipped */
 export function carried<T extends { x: number; y: number }>(
     spot: T,
     size: Size,
@@ -214,6 +214,13 @@ function bentImage(image: ImageData, { to }: Bend): ImageData {
     return made;
 }
 
+/** how each straightened copy was bent */
+const bends = new WeakMap<HTMLCanvasElement, Bend>();
+
+/** null for a copy that never was */
+export const bendBy = (stage: HTMLCanvasElement): Bend | null =>
+    bends.get(stage) ?? null;
+
 let last: { photo: Photo; as: string; bent: Photo } | null = null;
 
 /** the photo with its small copies straightened; the engine does the big ones itself */
@@ -227,6 +234,7 @@ export function bent(photo: Photo, tip: Tip): Photo {
     stage.width = small.width;
     stage.height = small.height;
     pen(stage).putImageData(small, 0, 0);
+    bends.set(stage, bend);
     const made = {
         ...photo,
         stage,

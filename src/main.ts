@@ -39,13 +39,18 @@ import { facesIn } from './faces.ts';
 import { between, GRADE, ungraded } from './grade.ts';
 import { isSlow, KINDS } from './files.ts';
 import { neutral } from './light.ts';
+import { buildHand } from './hand.ts';
 import { startHistory } from './history.ts';
 import { icon, type IconName } from './icons.ts';
+import { carriedAlong, isIdle } from './layers.ts';
 import { START, type Look, type Swatch } from './look.ts';
+import { keepPicture, weigh } from './masks.ts';
+import type { MenuName } from './model.ts';
 import { buildCamera } from './camera.ts';
 import { buildEngine } from './engine.ts';
 import { buildRing, REACH } from './meter.ts';
 import { buildPanel } from './panel.ts';
+import { buildPop } from './pop.ts';
 import {
     addTo,
     letGo,
@@ -72,7 +77,7 @@ import { buildStage } from './stage.ts';
 import { buildStrip } from './strip.ts';
 import { isPicked, skinIn } from './skin.ts';
 import { cssOf } from './swatches.ts';
-import { fitScreen, hintByTouch } from './touch.ts';
+import { fitScreen, hintByTouch, narrow } from './touch.ts';
 import { Mismatch, mixOnto } from './trichrome.ts';
 import { printOf } from './alike.ts';
 import { buildRecent } from './recent.ts';
@@ -136,10 +141,12 @@ let dateFrom: Pick<Frame['stamp'], 'side' | 'spot'> | null = null;
 let inHand: number | null = null;
 /** the mix as it is part-way through a move */
 let mixing: Mix | null = null;
-/** the subject's ellipse is only marked while it is */
-let shutterOpen = false;
-/** the date can only be dragged while it is */
-let filmOpen = false;
+/** the menu that's out; null when none is */
+let menu: MenuName | null = null;
+/** the layers' floating menu is wanted, while their own menu is out */
+let popping = false;
+/** the mask's own settings are in use, so it's shown in red */
+let masking = false;
 /** a photo is on show, so there's work to keep */
 let awake = false;
 /** what the photo on show is kept as; null until there is one */
@@ -148,10 +155,28 @@ let workId: string | null = null;
 let keeping: Promise<void> = Promise.resolve();
 /** the last work couldn't be kept, and we've said so */
 let warned = false;
+/** how long after the last change the work is kept, in ms */
+const KEEPING = 700;
+/** the wait for that; 0 when there's nothing to keep */
+let keepsIn = 0;
 let due = 0;
 /** what the tone chart shows now */
 let charted: { look?: Look; photo?: Photo } = {};
 
+const hand = buildHand(
+    () => look,
+    (part, done) => {
+        land();
+        change(part, done);
+        if (!done) panel.touch(look);
+    },
+    () => {
+        panel.sync(look);
+        syncPop();
+        redraw();
+    },
+    (text) => stage.say(text),
+);
 const stage = buildStage({
     compare: (way) => compare(way),
     move: () => {
@@ -167,12 +192,13 @@ const stage = buildStage({
         panel.levelled();
         if (slope !== null) tilt(frame.tilt - slope, true);
     },
-    subject: (part, done) => {
+    halved: (part, done) => {
         land();
         change(part, done);
         if (!done) panel.sync(look);
     },
-    drawn: () => panel.drawn(),
+    shaped: (part, done) => hand.reshape(part, done),
+    picked: ({ id, at }) => hand.pick(id, at),
     peeked: (on) => peek(on ? 'finger' : null),
     dated: (to, cling) => {
         const on = dateOn();
@@ -247,11 +273,18 @@ const camera = buildCamera(
         panel.hold(part);
         stage.setFraming(part === 'body');
         closeKey.disabled = part === 'body' || !awake;
-        shutterOpen = part === 'shutter';
-        filmOpen = part === 'film';
+        menu = part;
+        popping = part === 'layers';
+        if (!part) masking = false;
+        strip.show(part === 'filter');
+        syncPop();
         redraw();
     },
     (openness) => app.style.setProperty('--fs-open', openness.toFixed(4)),
+    () => {
+        popping = !popping;
+        syncPop();
+    },
 );
 const slots = buildSlots({
     fill: (slot) => {
@@ -305,7 +338,6 @@ const panel = buildPanel(
         pages: (pages) => reframe(paged(photo, frame, pages), true),
         tilt: (degrees, done) => tilt(degrees, done),
         level: (on) => stage.setLevelling(on),
-        draw: (on) => stage.setDrawing(on),
         bend: (on) => stage.setBending(on),
         unbend: () => reframe({ ...frame, tip: FLAT }, true),
         border: (part, done) =>
@@ -508,7 +540,61 @@ const panel = buildPanel(
         const { image } = paint(as.sample, photo.levels, plain, as.stage);
         return mainColours(as, frame, image);
     },
+    hand,
+    () => maskPicker.click(),
+    (on) => {
+        masking = on;
+        redraw();
+    },
 );
+
+/** how big a layer's mask is drawn in the list */
+const MASK = 30;
+
+const pop = buildPop(hand, {
+    close: () => {
+        if (hand.choosing()) return hand.choose(false);
+        popping = false;
+        syncPop();
+    },
+    lies: (kind, x, y) => stage.lies(kind, x, y),
+    middling: (kind) => stage.middling(kind),
+    small: (layer) => {
+        const as = straight();
+        const long = Math.max(photo.width, photo.height);
+        const width = Math.max(1, Math.round((photo.width / long) * MASK));
+        const height = Math.max(1, Math.round((photo.height / long) * MASK));
+        return {
+            on: weigh(layer, { width, height }, photo, as),
+            width,
+            height,
+        };
+    },
+});
+
+/** the floating menu is for the layers, and for choosing a subject from them */
+function syncPop(): void {
+    const on = hand.choosing() || (menu === 'layers' && popping);
+    pop.show(on);
+    pop.sync();
+    camera.popped(on);
+}
+
+/** the masks on the photo, and which of them shows in red: one that does nothing yet, or whose own settings are in use */
+function markLayers(plain: boolean): number | null {
+    const layer = hand.layer();
+    const open = menu === 'layers' || hand.choosing();
+    const seen = layer && (!layer.hidden || hand.choosing());
+    if (!open || plain || !seen) {
+        stage.outline([], null);
+        return null;
+    }
+    stage.outline(look.layers, { id: layer.id, at: hand.at() });
+    if (hand.choosing()) return null;
+    const moves = look.streak > 0 || look.split > 0;
+    const used = !isIdle(layer) || (look.subject === layer.id && moves);
+    return masking || !used ? layer.id : null;
+}
 
 /** Auto for the whole picture, and the faces in it */
 async function suit(): Promise<void> {
@@ -601,11 +687,14 @@ function drawBefore(): void {
     const same = from.every((v, i) => v === drawnBefore[i]);
     if (same && !photo.live) return;
     drawnBefore = photo.live ? [] : from;
-    engine.draw(photo, frame, view, null, back, null);
+    engine.draw(photo, frame, view, null, back, null, null);
     paper.width = view.width;
     paper.height = view.height;
     paper.getContext('2d')?.drawImage(stage.canvas, 0, 0);
 }
+
+/** the settings the tone chart leaves out */
+const UNCHARTED = new Set<keyof Look>(['layers', 'subject', 'subjectOnly']);
 
 /** true once we've said the effects aren't ready */
 let waiting = false;
@@ -618,6 +707,7 @@ function redraw(): void {
         const plain = peeking !== null || comparing === 'toggle';
         drawMixing();
         drawBefore();
+        const red = markLayers(plain);
         engine?.draw(
             photo,
             frame,
@@ -625,21 +715,26 @@ function redraw(): void {
             plain ? null : look,
             back,
             only,
+            red,
         );
         const waits = awake && !plain && !!engine?.waitsFor(look);
         if (waits !== waiting) {
             waiting = waits;
             stage.say(waits ? 'Getting the effects ready…' : '');
         }
-        const moves = look.streak || look.split;
-        const marking = shutterOpen && !plain;
-        stage.outline(marking && moves ? look : null);
+        const marking = menu === 'shutter' && !plain;
         const pinned = placing === 'flareAt' ? look.flareOn : look.prismOn;
         stage.pin(marking && placing && pinned ? look[placing] : null);
-        stage.date(filmOpen && !plain ? dateNow() : null);
+        stage.date(menu === 'film' && !plain ? dateNow() : null);
         stage.halve(marking && look.diopterOn ? look : null);
         // the view can change without the tones, as when the camera opens
-        if (charted.look === look && charted.photo === photo) return;
+        // phones leave it out, and it doesn't count the layers
+        if (narrow.matches) return;
+        const { look: was } = charted;
+        const same = (Object.keys(look) as (keyof Look)[]).every(
+            (key) => UNCHARTED.has(key) || was?.[key] === look[key],
+        );
+        if (same && charted.photo === photo) return;
         charted = { look, photo };
         // the tones are counted before these
         const { tones } = paint(
@@ -755,7 +850,7 @@ function reframe(next: Frame, done: boolean): void {
             carried(spot, photo, frame.tip, next.tip);
         look = {
             ...look,
-            still: look.still && along(look.still),
+            layers: carriedAlong(look.layers, along),
             flareAt:
                 look.flareOn && isNear(look.flareAt)
                     ? along(look.flareAt)
@@ -787,7 +882,9 @@ function settle(called?: [name: string, value: string]): void {
 const plainly = (): Frame => ({ ...frame, border: BARE, stamp: UNDATED });
 
 function sync(): void {
+    hand.sync();
     panel.sync(look);
+    syncPop();
     panel.frame(frame);
     slots.sync(frame.mix, photo.pool.shots);
     camera.sync(look);
@@ -795,7 +892,18 @@ function sync(): void {
     strip.draw(straight(), look, plainly());
     save.sync();
     syncHistory();
-    if (awake && workId) keeping = keep(workId);
+    if (!awake || !workId) return;
+    // it's a lot to do after every change, so it waits for a pause
+    clearTimeout(keepsIn);
+    keepsIn = window.setTimeout(keepNow, KEEPING);
+}
+
+/** keeps whatever hasn't been yet */
+function keepNow(): Promise<void> {
+    clearTimeout(keepsIn);
+    if (keepsIn && workId) keeping = keep(workId);
+    keepsIn = 0;
+    return keeping;
 }
 
 /** keeps the work for the next visit */
@@ -847,7 +955,7 @@ function greet(): void {
 /** nothing works on a photo until there is one */
 function setIdle(idle: boolean): void {
     app.classList.toggle('fs-idle', idle);
-    for (const node of [camera.node, panel.node]) node.inert = idle;
+    for (const node of [camera.node, panel.node, pop.node]) node.inert = idle;
     for (const key of [closeKey, historyKey, exportKey]) key.disabled = idle;
 }
 
@@ -866,7 +974,7 @@ async function recall(id: string): Promise<void> {
     if (id === workId) return;
     const ours = ++asked;
     try {
-        await keeping;
+        await keepNow();
         const work = await workOf(id);
         if (!work) throw new Error('not kept');
         const next = await photoIn(work);
@@ -879,7 +987,7 @@ async function recall(id: string): Promise<void> {
 }
 
 async function listRecents(): Promise<void> {
-    await keeping;
+    await keepNow();
     const list = await recents().catch(() => []);
     recentKey.disabled = !list.length;
     recentList.show(list, workId);
@@ -929,10 +1037,9 @@ function remix(mix: Mix, value: string): void {
     });
     const size =
         Math.max(trim.width, trim.height) / Math.max(now.width, now.height);
-    const still = look.still && along(look.still);
     look = {
         ...look,
-        still: still && { ...still, w: still.w * size, h: still.h * size },
+        layers: carriedAlong(look.layers, along, size),
         flareAt: look.flareOn ? along(look.flareAt) : look.flareAt,
         prismAt: look.prismOn ? along(look.prismAt) : look.prismAt,
         diopterAt: look.diopterOn ? along(look.diopterAt) : look.diopterAt,
@@ -1019,6 +1126,8 @@ async function print(
 /** `work` is what was done to it on an earlier visit */
 function show(next: Photo, id: string, work: Work | null = null): void {
     land();
+    // while it's still the one on show
+    void keepNow();
     comparing = null;
     slots.release();
     dropOffer();
@@ -1070,7 +1179,7 @@ async function open(files: File[]): Promise<void> {
     try {
         if (files.length === 3) await tell('Merging three shots…');
         else if (isSlow(file)) await tell('Developing…');
-        await keeping;
+        await keepNow();
         const id = await idOf(files);
         const work = await workOf(id).catch(() => null);
         const again = work && afresh(work);
@@ -1161,6 +1270,29 @@ shotPicker.addEventListener('change', () => {
     if (files.length === 1) void fill(filling, files[0]!);
     else void open(files);
 });
+
+/** the picture for an alpha mask */
+const maskPicker = el('input');
+maskPicker.type = 'file';
+maskPicker.accept = 'image/*';
+maskPicker.addEventListener('change', () => {
+    const file = maskPicker.files?.[0];
+    maskPicker.value = '';
+    if (file) void maskWith(file);
+});
+
+async function maskWith(file: File): Promise<void> {
+    const was = hand.shape();
+    try {
+        const image = await createImageBitmap(file);
+        const map = keepPicture(image);
+        image.close();
+        // another shape may have been picked up meanwhile
+        if (hand.shape() === was) hand.reshape({ map }, true);
+    } catch {
+        stage.say("That picture won't open. Try saving it as a PNG.");
+    }
+}
 
 const openKey = key('open', 'Open', () => picker.click());
 openKey.title = 'One photo, or three shots to merge';
@@ -1361,6 +1493,11 @@ window.addEventListener('keyup', (e) => {
     if (e.code === peeking) peek(null);
 });
 window.addEventListener('blur', () => peek(null));
+// the page may not come back
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) void keepNow();
+});
+window.addEventListener('pagehide', () => void keepNow());
 window.addEventListener('dragover', (e) => {
     e.preventDefault();
     document.body.classList.add('fs-dropping');
@@ -1397,7 +1534,15 @@ app.append(
     offer,
     camera.node,
     panel.node,
+    pop.node,
 );
+// the marks would hide what a slider is doing
+panel.node.addEventListener('pointerdown', (e) => {
+    const slides = (e.target as Element).closest('.fs-track, .fs-range');
+    if (slides && !slides.closest('.fs-masker')) app.classList.add('fs-quiet');
+});
+for (const name of ['pointerup', 'pointercancel'] as const)
+    window.addEventListener(name, () => app.classList.remove('fs-quiet'));
 fitScreen(app);
 hintByTouch((text) => stage.say(text));
 panel.hold(null);

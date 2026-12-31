@@ -2,6 +2,8 @@
 
 export type Vec = [number, number, number];
 export type PartName = 'filter' | 'lens' | 'shutter' | 'body' | 'film';
+/** the camera's parts each have a menu, and so does the film stack beside it */
+export type MenuName = PartName | 'layers';
 export type Tint =
     | 'metal'
     | 'trim'
@@ -532,3 +534,22 @@ export const BUILDS: Record<BuildName, Part[]> = {
     instant,
     toy,
 };
+
+/** the film stack: three framed sheets, lowest first. Each is a part, so `lifts` can fan them out */
+export const STACK: Part[] = (
+    [
+        ['leather', 'lens', 0.12, -0.1],
+        ['trim', 'film', -0.14, 0.08],
+        ['metal', 'knob', 0.05, 0],
+    ] as const
+).map(([frame, film, x, z], i) => ({
+    name: 'body',
+    shut: 0,
+    out: 0,
+    wait: 0,
+    pin: [0, 0, 0],
+    pieces: [
+        slab(frame, [1.75, 0.24, 1.35], [x, i * 0.62, z]),
+        slab(film, [1.2, 0.05, 0.82], [x, i * 0.62 + 0.24, z]),
+    ],
+}));

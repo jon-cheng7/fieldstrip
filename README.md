@@ -50,6 +50,7 @@ Shrinking a photo averages its grain away. Click the photo, or pinch it, to see 
     - **Slide:** drag the line across the photo, with the original to its left
 
     All three carry on while you crop, turn or straighten in Body
+
 - **Pan**, on the tool bar, is the tool to start with: up close, drag to move the photo about. Hold Space to borrow it
 - **Zoom**, below it, works two ways. Point at it, or tap it, to open them beside it. Hold Z to borrow it
     - **Scrub:** drag right to zoom in and left to zoom out, about the spot you grabbed
@@ -119,7 +120,7 @@ The last three bring their border with them, and take it away again. While the F
 
 The parts are also icons along the top of the menu, for swapping between menus without opening the camera. Press a slider's number, or double-click the slider, to put it back.
 
-- **Filter:** your photo in every style, and the style's shift and strength. **Save look** keeps all your settings as a card of your own, but not the framing or the subject. Double-click it to change its name, or by touch, tap it again once you're wearing it
+- **Filter:** your photo in every style, and the style's shift and strength. **Save look** keeps all your settings as a card of your own, but not the framing, the layers or the subject. Double-click it to change its name, or by touch, tap it again once you're wearing it
 - **Lens:** every tweak to the photo: exposure, contrast, midtones, highlights, shadows, clarity, sharpen, dehaze, temp, tint and saturation. Tint takes a green cast off indoor light, or a pink one. Sharpen works on the finest detail at the size you're looking at, so click the photo for true size to judge a full-size export. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are below
 - **Shutter:** effects: long exposure, colour split, lens flare, oil film, prism, diopter, ribbed glass, light leaks and vignette, as below. They always come after the style and everything in Lens
 - **Film:** grain, and halation: the glow film gives bright lights
@@ -131,7 +132,7 @@ The parts are also icons along the top of the menu, for swapping between menus w
 
 **Colour split** pulls the photo's red, green and blue apart, in one of three ways. **Shift** slides them, as if each was shot a moment after the last: drag the red or blue light on the pad away from green. **Twist** keeps the middle sharp and breaks up the edges: drag across to turn red and blue against each other, and up or down to make one bigger than the other. **Warp** lets red and blue drift by themselves, like a badly tuned TV: drag out for more, and round to change the pattern. It splits the finished colours, so the fringes stay bright in every style.
 
-**Subject** keeps something out of both. Press the pencil beside its name and drag an ellipse over it, corner to corner. The pencil then becomes a ×, to clear it and draw again. On the photo, drag the dot to move it, the solid line to resize it, or the dashed line to feather it; **Feather** does the same from the menu. **Invert** streaks and splits only what's inside it.
+**Subject** keeps something out of both. Press **+ Subject** and the layers' floating menu opens: pick a layer there, or add a mask, and it becomes the subject. **Sharp** leaves it alone, and **Moving** streaks and splits only what's inside it. The two share one subject. It's an ordinary layer, so it can have edits of its own; hiding it turns those off, but it stays the subject.
 
 Lens flare, Oil film, Prism, Diopter, Ribbed, Light leak and Vignette fold away until you tick them. Unticked, each keeps its settings for next time.
 
@@ -180,6 +181,26 @@ Press it to go by the whole picture, or drag its ring onto your subject. The pho
 - Every other style goes for well-lit faces, or a well-exposed photo when there are none
 - Highlights only ever come down and shadows only go up, as they do on most finished photos, unless a hazy photo's blacks need deepening
 - A subject goes to a good middle brightness. In Koi and Heron it goes bright, like the fish and the bird; in Thermal, black if it's dark and red if it's bright
+
+## Layers
+
+The film stack beside the camera opens the layers, which change one part of the photo and leave the rest. Every layer is made from a mask. They have two menus: a floating one over the photo for the layers themselves, and the usual one for the edits of whichever layer is in hand. That one stays grey until there is a layer.
+
+In the floating menu:
+
+- **New layer** offers three kinds of mask. Drag one onto the photo, or press it and it lands in the middle
+    - **Linear** fades from one line to another, for skies
+    - **Radial** is an ellipse with a soft edge
+    - **Alpha** uses a picture: white is in and black is out, or if it has see-through parts, those are out. It starts as the photo's own light, so bright things are in
+- Press a layer to pick it up, or its dot on the photo. Drag it up or down to reorder it (by touch, hold it first; Alt and the arrow keys do the same), press the eye to hide it, or **×** to delete it
+- The layer in hand lists its masks under it. **Add** and **Subtract** there put another in, and pressing a mask's **+** or **−** swaps which it does
+- Drag the menu by its top. On phones, **Layers** at the foot of the tray puts it away and brings it back
+
+**Mask** has the feather of the mask in hand, and **Invert** for the whole layer. On the photo, drag the dot in the middle to move a mask, and the squares to size it; a radial's side square turns it too. A layer that does nothing yet shows in red, and so does any layer while its mask's settings are in use.
+
+Where layers overlap, their light and colour add up. **Filter** is how much of the photo's style is left inside the layer, and there the top layer decides. A layer whose first mask subtracts starts from the whole photo. There can be eight layers, with five masks in each.
+
+Layers stay put on the photo however you crop it. Saved looks leave them out.
 
 ## Burn
 
@@ -245,11 +266,11 @@ pnpm dev
 - `src/keys.ts`: a row of keys to choose from
 - `src/strip.ts`: the photo in every style and saved look
 - `src/saved.ts`: keeps your saved looks
-- `src/camera.ts`: the camera at the foot of the photo: opening, folding away, turning and picking up its parts
-- `src/model.ts`: the cameras' shapes, and where each part slides to
+- `src/camera.ts`: the camera and the film stack at the foot of the photo: opening, folding away, turning and picking up its parts
+- `src/model.ts`: the shapes of the cameras and the film stack, and where each part slides to
 - `src/finish.ts`: each finish: its camera, and the colours of that and the page
 - `src/raster.ts`: draws the camera in dithered pixels
-- `src/panel.ts`: the tone chart and the menu for each camera part
+- `src/panel.ts`: the tone chart, and the menu for each camera part and for the layers
 - `src/tray.ts`: the tray that phones have for a menu: its tools, and the settings of each
 - `src/slide.ts`: the tray's slider
 - `src/colours.ts`: finds the photo's main colours, for the tray
@@ -269,7 +290,13 @@ pnpm dev
 - `src/recolour.ts`: changes one colour and leaves the rest
 - `src/streak.ts`: the long exposure, and its small copy for the thumbnails
 - `src/shaker.ts`: the long exposure pad
-- `src/subject.ts`: the subject's ellipse, its feather and how it's dragged
+- `src/layers.ts`: the layers: their masks and edits, and how many there can be
+- `src/hand.ts`: the layer in hand, and everything that can be done to it
+- `src/pop.ts`: the layers' floating menu
+- `src/masker.ts`: the settings of the mask in hand
+- `src/shapes.ts`: a mask's outline and handles on the photo
+- `src/masks.ts`: works out where a layer reaches, for the thumbnails; it matches `src/mask.glsl`, which does it on the graphics card
+- `src/subject.ts`: picks the subject for the long exposure and the colour split
 - `src/infrared.ts`: Flamingo's colours
 - `src/turquoise.ts`: Turquoise's colours
 - `src/split.ts`: the colour split, and its small copy for the thumbnails

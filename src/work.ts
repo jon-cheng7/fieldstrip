@@ -5,6 +5,7 @@ import { WHOLE, type Frame } from './frame.ts';
 import { UNDATED } from './stamp.ts';
 import type { Step } from './history.ts';
 import { mended, START } from './look.ts';
+import { pictures, picturesIn, type Grey } from './masks.ts';
 
 export interface Work {
     /** what it's known by, from idOf() */
@@ -29,6 +30,8 @@ export interface Recent {
 interface KeptEdits {
     steps: Step[];
     at: number;
+    /** what the alpha masks are made of, by name */
+    pictures?: Map<string, Grey>;
 }
 
 /** how many photos are kept, and then fewer and fewer if the browser hasn't the room */
@@ -113,7 +116,11 @@ export async function keepWork(
     { id, files, steps, at }: Work,
     about: Omit<Recent, 'id'>,
 ): Promise<void> {
-    const edits: KeptEdits = { steps: [...steps], at };
+    const edits: KeptEdits = {
+        steps: [...steps],
+        at,
+        pictures: picturesIn(steps.map(({ edit }) => edit.look)),
+    };
     for (const [i, room] of ROOMS.entries())
         try {
             await relist((list, store) => {
@@ -150,25 +157,27 @@ const whole = (
     id: string,
     files: File[] | undefined,
     edits: KeptEdits | undefined,
-): Work | null =>
-    files?.length && edits?.steps[edits.at]
-        ? {
-              id,
-              files,
-              steps: edits.steps.map((s) => ({
-                  ...s,
-                  edit: {
-                      look: mended(s.edit.look),
-                      frame: {
-                          ...WHOLE,
-                          ...s.edit.frame,
-                          stamp: { ...UNDATED, ...s.edit.frame.stamp },
-                      },
-                  },
-              })),
-              at: edits.at,
-          }
-        : null;
+): Work | null => {
+    if (!files?.length || !edits?.steps[edits.at]) return null;
+    for (const [name, picture] of edits.pictures ?? [])
+        pictures.set(name, picture);
+    return {
+        id,
+        files,
+        steps: edits.steps.map((s) => ({
+            ...s,
+            edit: {
+                look: mended(s.edit.look),
+                frame: {
+                    ...WHOLE,
+                    ...s.edit.frame,
+                    stamp: { ...UNDATED, ...s.edit.frame.stamp },
+                },
+            },
+        })),
+        at: edits.at,
+    };
+};
 
 /** null when it isn't kept */
 export async function workOf(id: string): Promise<Work | null> {

@@ -22,11 +22,11 @@ import { isFinger } from './touch.ts';
 
 /** a thumbnail's long side */
 const LONG = 160;
-/** how long a thumbnail takes to melt into its new self, and how far each trails the last, in ms */
+/** how long a thumbnail takes to melt into its new self, and the rest between one and the next, in ms */
 const MELT = 280;
 /** how finely a thumbnail streaks, as there are many to do */
 const STEPS = 16;
-const TRAIL = 20;
+const REST = 8;
 
 /** the settings a thumbnail shows; the rest leave it as it was */
 const seen = (look: Look, frame: Frame): string =>
@@ -47,9 +47,9 @@ const seen = (look: Look, frame: Frame): string =>
         look.splitKind,
         look.streak,
         look.way,
-        look.still,
-        look.feather,
-        look.invert,
+        look.layers,
+        look.subject,
+        look.subjectOnly,
         look.heat,
         look.reach,
         look.hot,
@@ -64,6 +64,8 @@ const seen = (look: Look, frame: Frame): string =>
 export interface Strip {
     node: HTMLElement;
     sync(look: Look): void;
+    /** whether it's on show; the thumbnails wait until it is */
+    show(on: boolean): void;
     draw(photo: Photo, look: Look, frame: Frame): void;
     /** the photo as it stands, small, for the Recent list */
     picture(photo: Photo, look: Look, frame: Frame): string;
@@ -93,6 +95,9 @@ function buildCard(name: string, onClick: () => void) {
         /** the thumbnail before this one, on top while it fades */
         was,
         wasCtx: pen(was),
+        /** what it was last drawn from */
+        photo: null as Photo | null,
+        as: '',
     };
 }
 type Card = ReturnType<typeof buildCard>;
@@ -103,10 +108,10 @@ export function buildStrip(hears: StripHears): Strip {
         ...buildCard(style.name, () => hears.pick(style.id)),
     }));
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
-    let drawn: { photo: Photo; as: string } | null = null;
     let mine = readSaved().map(savedCard);
-    /** what the saved looks were last drawn from */
-    let drawnMine = '';
+    let shown = false;
+    /** the next thumbnail to draw */
+    let next = 0;
     let last: { photo: Photo; look: Look; frame: Frame } | null = null;
 
     const save = button('', saveNow, 'fs-card fs-fresh');
@@ -199,16 +204,15 @@ export function buildStrip(hears: StripHears): Strip {
         keep();
         lay();
         sync(look);
-        drawMine();
+        refresh();
         card.rename();
     }
 
     onSaved(() => {
         mine = readSaved().map(savedCard);
         lay();
-        drawnMine = '';
         sync(hears.now());
-        drawMine();
+        refresh();
     });
 
     function sync(look: Look): void {
@@ -240,8 +244,9 @@ export function buildStrip(hears: StripHears): Strip {
         const [a, b, c, d] = turn;
         const side = Math.max(width, height) * shrunk;
         return splitUp(
-            streaked(image, look, turn, side, STEPS),
+            streaked(image, look, photo, turn, side, STEPS),
             look,
+            photo,
             turn,
             side,
             [
@@ -281,22 +286,20 @@ export function buildStrip(hears: StripHears): Strip {
         ctx.drawImage(flat, 0, 0);
     }
 
-    /** `wait` is how long until it melts in, or null to change at once */
     function put(
         card: Card,
         image: ImageData,
         photo: Photo,
         frame: Frame,
-        wait: number | null,
+        melts: boolean,
     ): void {
-        if (wait !== null) {
+        if (melts) {
             card.was.width = card.canvas.width;
             card.was.height = card.canvas.height;
             card.wasCtx.drawImage(card.canvas, 0, 0);
             for (const old of card.was.getAnimations()) old.cancel();
             card.was.animate([{ opacity: 1 }, { opacity: 0 }], {
                 duration: MELT,
-                delay: wait,
                 easing: 'ease-out',
                 fill: 'backwards',
             });
@@ -304,26 +307,38 @@ export function buildStrip(hears: StripHears): Strip {
         trimmed(card.canvas, card.ctx, image, photo, frame);
     }
 
-    /** a saved look only changes with the photo, its framing and its subject */
-    function drawMine(): void {
-        if (!last) return;
+    /** draws whichever thumbnails are out of date, one at a time so nothing else has to wait */
+    function refresh(): void {
+        clearTimeout(next);
+        if (!last || !shown) return;
         const { photo, look, frame } = last;
-        const { still, feather, invert } = look;
-        const as = JSON.stringify([still, feather, invert, frame]);
-        const fresh = drawnMine !== as;
-        drawnMine = as;
-        for (const card of mine) {
-            if (!fresh && card.canvas.dataset['drawn']) continue;
-            card.canvas.dataset['drawn'] = 'yes';
-            const worn = { ...look, ...card.saved.look };
+        const as = seen(look, frame);
+        // a saved look only changes with the photo, its framing and its layers
+        const { layers, subject, subjectOnly } = look;
+        const asMine = JSON.stringify([layers, subject, subjectOnly, frame]);
+        const isOld = (card: Card, now: string): boolean =>
+            card.photo !== photo || card.as !== now;
+        const step = (): void => {
+            const card = cards.find((c) => isOld(c, as));
+            const own = card ? null : mine.find((c) => isOld(c, asMine));
+            const old = card ?? own;
+            if (!old) return;
+            const worn = own
+                ? { ...look, ...own.saved.look }
+                : { ...look, style: card!.id, shift: 0, strength: 100 };
             const { image } = paint(
                 photo.thumb,
                 photo.levels,
                 worn,
                 photo.stage,
             );
-            put(card, moved(image, photo, worn, frame), photo, frame, null);
-        }
+            const melts = !own && old.photo !== null && !calm.matches;
+            put(old, moved(image, photo, worn, frame), photo, frame, melts);
+            old.photo = photo;
+            old.as = own ? asMine : as;
+            next = window.setTimeout(step, REST);
+        };
+        step();
     }
 
     return {
@@ -346,34 +361,13 @@ export function buildStrip(hears: StripHears): Strip {
             );
             return canvas.toDataURL('image/jpeg', 0.8);
         },
+        show: (on) => {
+            shown = on;
+            refresh();
+        },
         draw: (photo, look, frame) => {
-            if (last?.photo !== photo) drawnMine = '';
             last = { photo, look, frame };
-            drawMine();
-            const as = seen(look, frame);
-            if (drawn?.photo === photo && drawn.as === as) return;
-            const melts = drawn !== null && !calm.matches;
-            drawn = { photo, as };
-            for (const [i, card] of cards.entries()) {
-                const { image } = paint(
-                    photo.thumb,
-                    photo.levels,
-                    {
-                        ...look,
-                        style: card.id,
-                        shift: 0,
-                        strength: 100,
-                    },
-                    photo.stage,
-                );
-                put(
-                    card,
-                    moved(image, photo, look, frame),
-                    photo,
-                    frame,
-                    melts ? i * TRAIL : null,
-                );
-            }
+            refresh();
         },
     };
 }

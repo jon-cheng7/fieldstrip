@@ -1,7 +1,8 @@
 // The engine: develops the photo on the graphics card, at whatever size and place is on show
 
 import source from './develop.glsl?raw';
-import { bendOf } from './bend.ts';
+import shapeSource from './mask.glsl?raw';
+import { bendOf, type Bend } from './bend.ts';
 import { BARE, inkOf, matOf } from './border.ts';
 import { CRYSTAL, PATCH, TONE_STEPS } from './grain.ts';
 import { depthOf, reliefOf } from './clarity.ts';
@@ -16,6 +17,7 @@ import {
     lightSize,
     spreadOf,
 } from './halation.ts';
+import { isLit, MOST_LAYERS, type Layer } from './layers.ts';
 import { shown } from './light.ts';
 import { gradeOf } from './grade.ts';
 import {
@@ -26,6 +28,7 @@ import {
     START,
 } from './look.ts';
 import { hazeOf } from './haze.ts';
+import { fadeOf, pictureOf, type Grey } from './masks.ts';
 import { flareOf } from './flare.ts';
 import { glassOf } from './glass.ts';
 import { leakOf } from './leak.ts';
@@ -46,7 +49,6 @@ import {
     type Drawn,
 } from './stamp.ts';
 import { ORIGINAL, ownLight, styleOf } from './styles.ts';
-import { keptOf } from './subject.ts';
 import type { Day } from './taken.ts';
 
 /** the part of the framed picture on show */
@@ -80,7 +82,7 @@ export interface Subject {
 }
 
 export interface Engine {
-    /** a look of null shows the photo untouched; `only` greys all but the colours a swatch reaches */
+    /** a look of null shows the photo untouched; `only` greys all but the colours a swatch reaches; `red` is a layer to show in red, by its id */
     draw(
         subject: Subject,
         frame: Frame,
@@ -88,6 +90,7 @@ export interface Engine {
         look: Look | null,
         back: [number, number, number],
         only: Swatch | null,
+        red: number | null,
     ): void;
     /** the framed picture `long` pixels on its long side, a piece at a time; `onPart` hears 0-1 */
     /** a canvas for each page, left to right */
@@ -151,7 +154,13 @@ const UNITS = [
     'uHeld',
     'uLights',
     'uStamp',
+    'uMasks',
 ];
+/** where a mask's picture goes while it's drawn */
+const PICTURE_UNIT = UNITS.length;
+/** the long side the masks are drawn at */
+const MASKS = 1024;
+const SHAPES = { linear: 1, radial: 2, alpha: 3 } as const;
 /** how often to see whether a shader is built, in ms */
 const LOOK_AGAIN = 50;
 /** the long side a swirl's lights are gathered at */
@@ -229,6 +238,49 @@ export function settingsOf(
     };
 }
 
+/** what each layer does, as the shader has it; a hidden one does nothing */
+function packLayers(layers: readonly Layer[]): {
+    light: Float32Array;
+    rest: Float32Array;
+    white: Float32Array;
+    mask: Int32Array;
+    count: number;
+} {
+    const [light, rest, white] = [0, 1, 2].map(
+        () => new Float32Array(MOST_LAYERS * 4),
+    ) as [Float32Array, Float32Array, Float32Array];
+    const mask = new Int32Array(MOST_LAYERS);
+    let count = 0;
+    layers.forEach((layer, at) => {
+        const { edits } = layer;
+        // the rest would only slow it down
+        if (layer.hidden || (!isLit(layer) && edits.filter === 100)) return;
+        const i = count++;
+        mask[i] = at;
+        const gain = 2 ** (edits.exposure / 50 / 2.2);
+        light.set(
+            [
+                gain,
+                1 + edits.contrast / 100,
+                edits.shadows / 200,
+                edits.highlights / 200,
+            ],
+            i * 4,
+        );
+        rest.set(
+            [
+                2 ** (-edits.midtones / 50) - 1,
+                edits.saturation / 100,
+                depthOf(edits.clarity) * gain,
+                edits.filter / 100,
+            ],
+            i * 4,
+        );
+        white.set([...balanceOf(edits), isLit(layer) ? 1 : 0], i * 4);
+    });
+    return { light, rest, white, mask, count };
+}
+
 /** null when the browser has no WebGL 2; `onReady` asks for a fresh drawing */
 export function buildEngine(
     canvas: HTMLCanvasElement,
@@ -290,6 +342,19 @@ export function buildEngine(
         subject: Subject['full'] | null;
         as: string;
     };
+    /** how much of each layer falls on each place, a layer to a channel */
+    let masks: {
+        texture: WebGLTexture;
+        target: WebGLFramebuffer;
+        /** built once a layer needs it */
+        program: WebGLProgram | null;
+        places: Map<string, WebGLUniformLocation | null>;
+        size: string;
+        stage: HTMLCanvasElement | null;
+        /** each channel as it was last drawn */
+        as: string[];
+        picture: { texture: WebGLTexture; image: Grey | null };
+    };
     /** half floats keep smooth skies smooth, where they can be drawn to */
     let deep = false;
 
@@ -326,6 +391,7 @@ export function buildEngine(
                 gl.FRAGMENT_SHADER,
                 source
                     .replace('MOST_SWATCHES', `${MOST}`)
+                    .replace('MOST_LAYERS', `${MOST_LAYERS}`)
                     .replace('IS_WHOLE', `${all}`),
             ),
         );
@@ -416,6 +482,16 @@ export function buildEngine(
             subject: null,
             as: '',
         };
+        masks = {
+            texture: gl.createTexture(),
+            target: gl.createFramebuffer(),
+            program: null,
+            places: new Map(),
+            size: '',
+            stage: null,
+            as: [],
+            picture: { texture: gl.createTexture(), image: null },
+        };
         deep =
             gl.getExtension('EXT_color_buffer_float') !== null ||
             gl.getExtension('EXT_color_buffer_half_float') !== null;
@@ -432,6 +508,7 @@ export function buildEngine(
             lights.texture,
             lights.plain.texture,
             date.texture,
+            masks.picture.texture,
         ]) {
             flat(0, texture);
             for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
@@ -684,6 +761,156 @@ export function buildEngine(
         relief.image = image;
     }
 
+    function holdPicture(picture: Grey): void {
+        flat(PICTURE_UNIT, masks.picture.texture);
+        if (masks.picture.image === picture) return;
+        gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.R8,
+            picture.width,
+            picture.height,
+            0,
+            gl.RED,
+            gl.UNSIGNED_BYTE,
+            picture.data,
+        );
+        masks.picture.image = picture;
+    }
+
+    /** draws whichever masks have changed. It leaves another shader in use */
+    function holdMasks(subject: Subject, look: Look, bend: Bend | null): void {
+        const layers = look.layers.slice(0, MOST_LAYERS);
+        if (!layers.length) return;
+        const long = Math.max(subject.width, subject.height);
+        const sides = [subject.width / long, subject.height / long] as const;
+        const most = Math.min(MASKS, long);
+        const [width, height] = sides.map((v) =>
+            Math.max(1, Math.round(v * most)),
+        ) as [number, number];
+        const sheets = Math.ceil(layers.length / 4);
+        const size = `${width} ${height} ${sheets}`;
+        gl.activeTexture(gl.TEXTURE0 + UNITS.indexOf('uMasks'));
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, masks.texture);
+        if (masks.size !== size) {
+            gl.texImage3D(
+                gl.TEXTURE_2D_ARRAY,
+                0,
+                gl.RGBA8,
+                width,
+                height,
+                sheets,
+                0,
+                gl.RGBA,
+                gl.UNSIGNED_BYTE,
+                null,
+            );
+            for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+                gl.texParameteri(gl.TEXTURE_2D_ARRAY, side, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(
+                gl.TEXTURE_2D_ARRAY,
+                gl.TEXTURE_MIN_FILTER,
+                gl.LINEAR,
+            );
+            masks.size = size;
+            masks.as = [];
+        }
+        if (masks.stage !== subject.stage) masks.as = [];
+        masks.stage = subject.stage;
+        const now = layers.map(({ shapes, invert }) =>
+            JSON.stringify([
+                shapes,
+                invert,
+                shapes.some(({ kind }) => kind === 'alpha') && bend?.to,
+            ]),
+        );
+        if (now.every((as, i) => masks.as[i] === as)) return;
+
+        if (!masks.program) {
+            const program = gl.createProgram();
+            gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX));
+            gl.attachShader(program, compile(gl.FRAGMENT_SHADER, shapeSource));
+            gl.linkProgram(program);
+            masks.program = program;
+        }
+        const { program, places: known } = masks;
+        // asking the graphics card holds everything up, so only once
+        const at = (name: string): WebGLUniformLocation | null => {
+            if (!known.has(name))
+                known.set(name, gl.getUniformLocation(program, name));
+            return known.get(name)!;
+        };
+        gl.useProgram(program);
+        gl.uniform1i(at('uPicture'), PICTURE_UNIT);
+        gl.uniform2f(at('uSpan'), width, height);
+        gl.uniform2f(at('uSides'), ...sides);
+        gl.uniform1i(at('uBent'), bend ? 1 : 0);
+        if (bend) gl.uniformMatrix3fv(at('uStraight'), false, bend.to);
+        const places = {
+            kind: at('uKind'),
+            at: at('uAt'),
+            round: at('uRound'),
+            way: at('uWay'),
+        };
+
+        const before = gl.getParameter(
+            gl.FRAMEBUFFER_BINDING,
+        ) as WebGLFramebuffer | null;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, masks.target);
+        gl.viewport(0, 0, width, height);
+        gl.enable(gl.BLEND);
+        layers.forEach(({ shapes, invert }, i) => {
+            if (masks.as[i] === now[i]) return;
+            gl.framebufferTextureLayer(
+                gl.FRAMEBUFFER,
+                gl.COLOR_ATTACHMENT0,
+                masks.texture,
+                0,
+                Math.floor(i / 4),
+            );
+            const [r, g, b, a] = [0, 1, 2, 3].map((c) => c === i % 4) as [
+                boolean,
+                boolean,
+                boolean,
+                boolean,
+            ];
+            gl.colorMask(r, g, b, a);
+            const start = shapes[0]?.cut ? 1 : 0;
+            gl.clearColor(start, start, start, start);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            for (const shape of shapes) {
+                if (shape.kind === 'alpha') {
+                    const picture = pictureOf(shape.map, subject);
+                    if (!picture) continue;
+                    holdPicture(picture);
+                }
+                const turn = (shape.turn * Math.PI) / 180;
+                gl.uniform1i(places.kind, SHAPES[shape.kind]);
+                gl.uniform4f(
+                    places.at,
+                    shape.x * sides[0],
+                    shape.y * sides[1],
+                    shape.bx * sides[0],
+                    shape.by * sides[1],
+                );
+                gl.uniform3f(places.round, shape.rx, shape.ry, fadeOf(shape));
+                gl.uniform2f(places.way, Math.cos(turn), Math.sin(turn));
+                gl.blendEquation(shape.cut ? gl.FUNC_ADD : gl.MAX);
+                gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_COLOR);
+                gl.drawArrays(gl.TRIANGLES, 0, 3);
+            }
+            if (!invert) return;
+            gl.uniform1i(places.kind, 0);
+            gl.blendEquation(gl.FUNC_ADD);
+            gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ZERO);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+        });
+        gl.disable(gl.BLEND);
+        gl.colorMask(true, true, true, true);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, before);
+        masks.as = now;
+    }
+
     function holdHaze(image: HTMLCanvasElement): void {
         flat(6, veil.texture);
         const haze = hazeOf(image);
@@ -914,9 +1141,12 @@ export function buildEngine(
         look: Look | null,
         up: boolean,
         only: Swatch | null = null,
+        red: number | null = null,
     ): void {
         const build = buildFor(look);
         if (!build) return;
+        const bend = bendOf(frame.tip, subject);
+        if (look) holdMasks(subject, look, bend);
         use(build);
         gl.uniform3f(place('uBack'), ...behind);
         const picture = framed(subject, frame);
@@ -932,7 +1162,6 @@ export function buildEngine(
         gl.uniform3f(place('uMatInk'), ...inkOf(border));
         holdDate(subject, frame, view, look !== null && !only, !up);
         // the smaller copy will do until we need more detail than it has
-        const bend = bendOf(frame.tip, subject);
         const which =
             !subject.live &&
             // a RAW's smaller copy is too coarse to be brightened much
@@ -951,7 +1180,24 @@ export function buildEngine(
         const film = look && styleOf(look.style).film;
         if (film) holdFilm(tableOf(film, look));
         const oily = look !== null && !only && look.oilOn && look.oil > 0;
-        if (look?.clarity || oily) holdRelief(subject.stage);
+        const layers = look?.layers.slice(0, MOST_LAYERS) ?? [];
+        // the grey view is for judging what a swatch reaches
+        const { light, rest, white, mask, count } = packLayers(layers);
+        gl.uniform1i(place('uLayers'), only ? 0 : count);
+        gl.uniform1i(place('uSheets'), Math.ceil(layers.length / 4));
+        if (count) {
+            gl.uniform1iv(place('uLayerMask'), mask);
+            gl.uniform4fv(place('uLayerLight'), light);
+            gl.uniform4fv(place('uLayerRest'), rest);
+            gl.uniform4fv(place('uLayerWhite'), white);
+        }
+        const indexOf = (id: number | null | undefined): number =>
+            layers.findIndex((layer) => layer.id === id);
+        gl.uniform1i(place('uReddened'), indexOf(red));
+        gl.uniform1i(place('uSubject'), indexOf(look?.subject));
+        gl.uniform1i(place('uSubjectOnly'), look?.subjectOnly ? 1 : 0);
+        const shaped = layers.some((l) => !l.hidden && l.edits.clarity);
+        if (look?.clarity || oily || shaped) holdRelief(subject.stage);
         gl.uniform3f(
             place('uOil'),
             oily ? look.oil / 100 : 0,
@@ -970,7 +1216,6 @@ export function buildEngine(
             gl.uniform3fv(place('uTweaks'), tweaks);
         }
 
-        // the grey view is for judging what a swatch reaches
         const grade = look && !only ? gradeOf(look) : null;
         gl.uniform1i(place('uGraded'), grade ? 1 : 0);
         if (grade) {
@@ -1009,14 +1254,6 @@ export function buildEngine(
             Math.min(HALVES, Math.max(0, Math.log2((share * spread) / 0.76)));
         gl.uniformMatrix2fv(place('uTurn'), false, picture.turn);
         if (bend) gl.uniformMatrix3fv(place('uStraight'), false, bend.to);
-        const kept = look && keptOf(look, subject);
-        gl.uniform3f(
-            place('uStill'),
-            kept?.x ?? 0,
-            kept?.y ?? 0,
-            kept ? kept.fade * (kept.invert ? -1 : 1) : 0,
-        );
-        if (kept) gl.uniformMatrix2fv(place('uStillTurn'), false, kept.into);
         const flare = look && !only ? flareOf(look, subject, frame) : null;
         gl.uniform1i(place('uFlares'), flare?.kind ?? 0);
         if (flare) {
@@ -1126,12 +1363,12 @@ export function buildEngine(
             sowGrain();
             onReady();
         },
-        draw: (subject, frame, view, look, back, only) => {
+        draw: (subject, frame, view, look, back, only, red) => {
             if (gl.isContextLost()) return;
             if (canvas.width !== view.width) canvas.width = view.width;
             if (canvas.height !== view.height) canvas.height = view.height;
             behind = back;
-            develop(subject, frame, view, look, true, only);
+            develop(subject, frame, view, look, true, only, red);
         },
         print: async (subject, frame, look, long, onPart) => {
             while (!buildFor(look, true)) {

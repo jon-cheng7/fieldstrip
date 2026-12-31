@@ -1,7 +1,13 @@
 // Draws the camera in chunky pixels: flat light, dithered shading, an inked outline
 
 import { rgbOf, type Finish } from './finish.ts';
-import { BUILDS, type PartName, type Tint, type Vec } from './model.ts';
+import {
+    BUILDS,
+    type Part,
+    type PartName,
+    type Tint,
+    type Vec,
+} from './model.ts';
 
 export interface Pose {
     /** how far apart the camera is, 0-1 */
@@ -61,7 +67,7 @@ function shades(colour: Vec, ink: Vec): Vec[] {
     ];
 }
 
-/** `lifts` raises parts out of line, in the order of ORDER; `only` draws one part by itself */
+/** `lifts` raises parts out of line, in the order of ORDER; `only` draws one part by itself, and `parts` something other than the finish's camera */
 export function drawCamera(
     width: number,
     height: number,
@@ -71,8 +77,8 @@ export function drawCamera(
     bands: Vec[],
     finish: Finish,
     only?: PartName,
+    parts: readonly Part[] = BUILDS[finish.build],
 ): Drawn {
-    const parts = BUILDS[finish.build];
     const tints = tintsOf(finish);
     const ink = rgbOf(finish.ink);
     const unwound = tints.trim.map((v, i) => v * 0.35 + ink[i]! * 0.65) as Vec;

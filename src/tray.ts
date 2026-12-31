@@ -16,11 +16,14 @@ import {
 } from './frame.ts';
 import { GRADE, PLAIN, READY, readyIn, REGIONS } from './grade.ts';
 import { buildWheel, graded } from './grader.ts';
+import { dialOf, type Hand } from './hand.ts';
 import { icon, type IconName } from './icons.ts';
 import { keyRow } from './keys.ts';
+import { EDIT_NAMES, UNTOUCHED, type Edits } from './layers.ts';
 import { START, type Dial, type Look, type Swatch } from './look.ts';
 import { SHAPES } from './leaker.ts';
-import type { PartName } from './model.ts';
+import { buildMasker } from './masker.ts';
+import type { MenuName } from './model.ts';
 import type { Change, Handling } from './panel.ts';
 import type { Photo } from './photo.ts';
 import { freshSwatch, MOST } from './recolour.ts';
@@ -37,6 +40,7 @@ import {
 } from './stamp.ts';
 import { COPPER } from './solarise.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
+import { buildSubject, SUBJECT } from './subject.ts';
 import { cssOf, paintChip } from './swatches.ts';
 
 /** what it borrows from the desktop's menus while the page is narrow */
@@ -66,22 +70,25 @@ export interface TrayHears {
     colours(): Swatch['at'][];
     /** lets go of the trichrome's shot */
     release(): void;
+    hand: Hand;
+    /** asks for a picture to mask with */
+    picture(): void;
+    /** the mask's own settings are on show, or no longer are */
+    masking(on: boolean): void;
 }
 
 export interface Tray {
     node: HTMLElement;
     /** takes what it borrows */
     fill(): void;
-    /** shows a part's tools; null once it's shut */
-    open(part: PartName | null): void;
+    /** shows a part's tools, or the layers'; null once it's shut */
+    open(part: MenuName | null): void;
     sync(look: Look): void;
     frame(frame: Frame): void;
     describe(photo: Photo): void;
     wear(finish: FinishName): void;
     /** the horizon's line is drawn, or given up */
     levelled(): void;
-    /** the subject's ellipse is drawn */
-    drawn(): void;
 }
 
 /** one setting of a tool, by name when there are several */
@@ -141,7 +148,7 @@ const press = (node: HTMLElement, on: boolean): void =>
     node.setAttribute('aria-pressed', String(on));
 
 export function buildTray(lent: Lent, hears: TrayHears): Tray {
-    const { change, handling } = hears;
+    const { change, handling, hand } = hears;
     let look = START;
     let frame = WHOLE;
     let own: Photo['day'] = null;
@@ -152,9 +159,6 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
         sync();
         change(part, done);
     };
-
-    /** what stops each tool that draws a subject from drawing */
-    const drawing: (() => void)[] = [];
 
     // settings
 
@@ -601,7 +605,8 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
     );
     glowHue.node.classList.add('fs-rainbow');
 
-    const TOOLS: Record<PartName, Tool[]> = {
+    const TOOLS: Record<MenuName, Tool[]> = {
+        layers: layerTools(),
         filter: [styled],
         lens: [
             first(single('Exposure', 'exposure', -100)),
@@ -844,39 +849,11 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
         way: Setting,
     ): Tool {
         const other = much === 'streak' ? 'split' : 'streak';
-        const setDrawing = (on: boolean): void => {
-            press(draw, on);
-            handling.draw(on);
-        };
-        const draw = button(
-            '',
-            () => setDrawing(draw.getAttribute('aria-pressed') !== 'true'),
-            'fs-btn fs-key',
-        );
-        draw.append(icon('pencil'), 'Draw around it');
-        press(draw, false);
-        drawing.push(() => setDrawing(false));
-        const invert = button(
-            'Invert',
-            () => set({ invert: !look.invert }, true),
-            'fs-btn fs-key',
-        );
-        const forget = button(
-            'Remove',
-            () => set({ still: null }, true),
-            'fs-btn fs-key',
-        );
         const subject: Setting = {
+            ...buildSubject(hand, () => look, set),
             name: 'Subject',
-            node: el('div', 'fs-keys', draw, invert, forget),
-            sync: () => {
-                const { still } = look;
-                draw.hidden = !!still;
-                invert.hidden = forget.hidden = !still;
-                press(invert, look.invert);
-            },
             held: (on) => {
-                if (!on) setDrawing(false);
+                if (!on) hand.choose(false);
             },
         };
         return lookTool(
@@ -888,26 +865,68 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
                 way,
                 // there's nothing to leave alone until something moves
                 only(() => look[much] > 0, subject),
-                only(
-                    () => look[much] > 0 && !!look.still,
-                    dial('Feather', 'feather'),
-                ),
             ],
             null,
             {
                 lit: () => look[much] > 0,
                 clear: () => {
                     // the subject goes with whichever of them is last
-                    const all: (keyof Look)[] = look[other]
-                        ? [much, ...keys]
-                        : [much, ...keys, 'still', 'feather', 'invert'];
+                    const all = [much, ...keys].map((k) => [k, START[k]]);
                     set(
-                        Object.fromEntries(all.map((k) => [k, START[k]])),
+                        {
+                            ...Object.fromEntries(all),
+                            ...(!look[other] && SUBJECT),
+                        },
                         true,
                     );
                 },
             },
         );
+    }
+
+    /** the layer in hand: its mask, then its edits */
+    function layerTools(): Tool[] {
+        const feather = buildSlide({
+            name: 'Feather',
+            low: 0,
+            top: 100,
+            start: 50,
+            now: () => hand.shape()?.feather ?? 50,
+            move: (value, done) => hand.reshape({ feather: value }, done),
+        });
+        const mask: Tool = {
+            ...buildMasker(hand, feather, hears.picture),
+            name: 'Mask',
+            lit: () => false,
+            held: hears.masking,
+        };
+        const edit = (key: keyof Edits): Tool => {
+            const name = EDIT_NAMES[key];
+            const range = { ...dialOf(hand, key), name, top: 100 };
+            return toolOf(name, [slide(range)], {
+                lit: () => range.now() !== range.start,
+                clear: () => range.move(range.start, true),
+                // there may be no filter to turn down
+                idle: () =>
+                    key === 'filter' && styleOf(look.style) === ORIGINAL,
+            });
+        };
+        const starts: (keyof Edits)[] = ['exposure', 'warmth', 'clarity'];
+        const edits = (Object.keys(UNTOUCHED) as (keyof Edits)[]).map((key) =>
+            starts.includes(key) ? first(edit(key)) : edit(key),
+        );
+        const filter = edits.pop()!;
+        const title = filter.node.querySelector('h3')!;
+        const named: Tool = {
+            ...first(filter),
+            sync: () => {
+                filter.sync();
+                const style = styleOf(look.style);
+                title.textContent =
+                    style === ORIGINAL ? 'No filter' : style.name;
+            },
+        };
+        return [mask, ...edits, named];
     }
 
     /** the photo's main colours and any picked by hand, each with its own changes */
@@ -1198,14 +1217,16 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
 
     // the row
 
-    const chosen: Record<PartName, Tool> = {
+    const chosen: Record<MenuName, Tool> = {
+        // straight to the edits, as the mask is already on the photo
+        layers: TOOLS.layers[1]!,
         filter: styled,
         lens: TOOLS.lens[0]!,
         shutter: TOOLS.shutter[0]!,
         body: crop,
         film: TOOLS.film[0]!,
     };
-    let part: PartName = 'filter';
+    let part: MenuName = 'filter';
     /** the tool on show; null while the tray is shut */
     let shown: Tool | null = null;
 
@@ -1237,7 +1258,7 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
         node.addEventListener('scroll', fade, { passive: true });
         return { name, node, keys, fade };
     });
-    const rowOf = (name: PartName) => rows.find((row) => row.name === name)!;
+    const rowOf = (name: MenuName) => rows.find((row) => row.name === name)!;
 
     /** brings what's chosen to the middle of its row */
     function centre(smoothly: boolean): void {
@@ -1276,6 +1297,12 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
     }
 
     function sync(): void {
+        // the layers' menu waits for a layer
+        const none = part === 'layers' && !hand.layer();
+        for (const bit of [controls, rowOf('layers').node]) {
+            bit.inert = none;
+            bit.classList.toggle('fs-none-yet', none);
+        }
         for (const { tool, node } of rowOf(part).keys) {
             press(node, tool === shown);
             node.classList.toggle('fs-lit', tool.lit());
@@ -1322,6 +1349,5 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
             sync();
         },
         levelled: () => setLevelling(false),
-        drawn: () => drawing.forEach((stop) => stop()),
     };
 }

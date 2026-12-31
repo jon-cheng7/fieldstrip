@@ -21,16 +21,11 @@ import {
     type Frame,
     type Size,
 } from './frame.ts';
-import type { Look, Oval } from './look.ts';
+import type { Look } from './look.ts';
+import type { Lies } from './hand.ts';
+import type { Layer, MaskKind, Shape } from './layers.ts';
+import { handlesOf, holds, linesOf, pulledTo, type Handle } from './shapes.ts';
 import type { Place } from './stamp.ts';
-import {
-    dragged,
-    fadeOf,
-    gripAt,
-    lying,
-    ovalIn,
-    type Grip,
-} from './subject.ts';
 import { icon } from './icons.ts';
 import {
     buildTools,
@@ -39,6 +34,12 @@ import {
     type ZoomWay,
 } from './tools.ts';
 import { isFinger } from './touch.ts';
+
+/** a shape on the photo, by its layer and its place in that */
+export interface Marked {
+    id: number;
+    at: number;
+}
 
 export interface Stage {
     node: HTMLElement;
@@ -67,10 +68,12 @@ export interface Stage {
     setBending(on: boolean): void;
     /** drags move one shot of a trichrome */
     setMoving(on: boolean): void;
-    /** the next drag draws an ellipse around the subject */
-    setDrawing(on: boolean): void;
-    /** marks a look's subject on the photo, to be dragged about; null for no marks */
-    outline(look: Look | null): void;
+    /** marks the shape in hand on the photo, to be dragged about, and the middles of the others; null for no marks */
+    outline(layers: readonly Layer[], held: Marked | null): void;
+    /** where a mask dropped at a point on the page would lie; null when it's off the photo */
+    lies(kind: MaskKind, x: number, y: number): Lies | null;
+    /** where one lies that wasn't dropped anywhere */
+    middling(kind: MaskKind): Lies;
     /** marks a look's diopter: a point on its edge, and a handle that turns it; null for no marks */
     halve(look: Look | null): void;
     /** marks a place an effect works from, in shares of the photo, which a drag anywhere then moves; null for none */
@@ -95,10 +98,12 @@ export interface StageHears {
     frame(frame: Frame, done: boolean): void;
     /** a drawn line is level now, or was given up; the angle is how far it sloped */
     levelled(slope: number | null): void;
-    /** the subject or the diopter was drawn or dragged; `done` is false during the drag */
-    subject(part: Partial<Look>, done: boolean): void;
-    /** an ellipse is drawn, or given up */
-    drawn(): void;
+    /** the diopter was dragged; `done` is false during the drag */
+    halved(part: Partial<Look>, done: boolean): void;
+    /** the mask in hand was dragged; `done` is false during the drag */
+    shaped(part: Partial<Shape>, done: boolean): void;
+    /** another mask was picked up */
+    picked(shape: Marked): void;
     /** a finger rests on the photo to see the original, or has let go */
     peeked(on: boolean): void;
     /** the date's middle was dragged here in the picture, and clings to what's this near */
@@ -122,16 +127,16 @@ type Drag =
     | { kind: 'bend'; x: number; y: number; from: Frame }
     | { kind: 'shot'; x: number; y: number }
     | { kind: 'pin'; x: number; y: number }
-    | { kind: 'draw'; x: number; y: number; was: Oval | null }
     | { kind: 'grab'; x: number; y: number; spot: Spot }
     | { kind: 'date'; x: number; y: number; off: Point }
+    /** `off` is how far its handle is from the pointer, in shares of the photo */
     | {
-          kind: 'subject';
+          kind: 'shape';
           x: number;
           y: number;
-          grip: Grip;
-          still: Oval;
-          feather: number;
+          handle: Handle;
+          shape: Shape;
+          off: Point;
       }
     /** the diopter's point; `x` and `y` are the pointer's, `at` is the point's, in picture pixels */
     | { kind: 'point'; x: number; y: number; at: Point; was: Look['diopterAt'] }
@@ -163,8 +168,13 @@ const GAP = 12;
 const HANDFUL = 8;
 /** how close to the crop's edge counts as holding it, in css pixels */
 const GRIP = 18;
-/** the same for the subject's ellipse */
+/** the same for the date */
 const HOLD = 10;
+/** the same for a mask's handles, and for a finger */
+const KNOB = 14;
+const THUMB = 28;
+/** how far each way from its middle a new linear mask goes, as a share of the picture's height on show */
+const FADES = 0.14;
 /** the same for the diopter's point and handle, which are small */
 const PINCHED = 16;
 /** how far the diopter's handle is from its point, in css pixels */
@@ -181,7 +191,7 @@ const FINGER = 22;
 const near = (): number => (isFinger() ? FINGER : HOLD);
 /** how near a line a dragged date clings to it, in css pixels */
 const CLING = 7;
-/** a drawn line or ellipse shorter than this was a slip */
+/** a drawn line shorter than this was a slip */
 const SLIP = 20;
 /** how far to scroll to double the size, in css pixels; a mouse wheel's click is about 100 */
 const DOUBLE = 400;
@@ -214,8 +224,18 @@ export function buildStage(hears: StageHears): Stage {
     grid.append(...strokes);
     const finder = el('div', 'fs-finder', grid, mount, crop, line);
     finder.hidden = true;
-    const feather = el('i');
-    const oval = el('div', 'fs-oval', feather, el('b'));
+    const lines = document.createElementNS(SVG, 'svg');
+    lines.classList.add('fs-lines');
+    // dark under light here too
+    const [shadow, solid, dashed] = ['fs-under', 'fs-solid', 'fs-dashed'].map(
+        (name) => {
+            const path = document.createElementNS(SVG, 'path');
+            path.classList.add(name);
+            lines.append(path);
+            return path;
+        },
+    ) as [SVGPathElement, SVGPathElement, SVGPathElement];
+    const knobs = el('div');
     const before = el('canvas', 'fs-photo fs-before');
     before.hidden = true;
     before.setAttribute('role', 'img');
@@ -225,7 +245,7 @@ export function buildStage(hears: StageHears): Stage {
     divider.tabIndex = 0;
     divider.setAttribute('role', 'slider');
     divider.setAttribute('aria-label', 'Before and after');
-    const marks = el('div', 'fs-marks', oval);
+    const marks = el('div', 'fs-marks', lines, knobs);
     marks.hidden = true;
     const point = el('b');
     const handle = el('i');
@@ -278,10 +298,10 @@ export function buildStage(hears: StageHears): Stage {
     let levelling = false;
     let bending = false;
     let moving = false;
-    let drawing = false;
     let pinning = false;
-    /** the look whose subject is marked */
-    let marked: Look | null = null;
+    /** the layers whose masks are marked, and the shape in hand */
+    let outlined = '';
+    let marked: { layers: readonly Layer[]; held: Marked } | null = null;
     /** the look whose diopter is marked */
     let halved: Look | null = null;
     /** where the date is, while it can be dragged */
@@ -697,15 +717,88 @@ export function buildStage(hears: StageHears): Stage {
             stroke.setAttribute('d', ends.map((line) => `M${line}`).join(''));
     }
 
-    /** what of the subject is under a point on the page */
-    function gripOf(x: number, y: number): Grip | null {
-        if (!marked?.still || borrowed || zooming() || grabbing()) return null;
-        return gripAt(
-            lying(size, frame, marked.still),
-            marked.feather,
-            under(x, y),
-            near() * sharpness() * view.scale,
-        );
+    /** a place in the photo, in shares of it, to css pixels on the figure */
+    function onFigure(at: Point): Point {
+        const on = onPicture(at.x * size.width, at.y * size.height);
+        const step = view.scale * sharpness();
+        return { x: (on.x - view.x) / step, y: (on.y - view.y) / step };
+    }
+
+    /** every shape in sight with a middle to hold, and where that is */
+    function middles(): (Marked & { shape: Shape; middle: Point })[] {
+        if (!marked) return [];
+        const { layers, held } = marked;
+        return layers
+            .filter((layer) => !layer.hidden || layer.id === held.id)
+            .flatMap(({ id, shapes }) =>
+                shapes.flatMap((shape, at) => {
+                    const middle = handlesOf(shape, size)[0];
+                    return middle ? [{ id, at, shape, middle: middle[1] }] : [];
+                }),
+            );
+    }
+
+    const shapeInHand = (): Shape | null => {
+        if (!marked) return null;
+        const { layers, held } = marked;
+        return layers.find(({ id }) => id === held.id)?.shapes[held.at] ?? null;
+    };
+
+    /** what of the masks is under a point on the page; `other` when it's not the one in hand */
+    function gripOf(
+        x: number,
+        y: number,
+    ): {
+        handle: Handle;
+        shape: Shape;
+        at: Point;
+        other: Marked | null;
+    } | null {
+        if (!marked || borrowed || framing || zooming() || grabbing())
+            return null;
+        const edge = figure.getBoundingClientRect();
+        const far = (at: Point): number => {
+            const on = onFigure(at);
+            return Math.hypot(on.x + edge.left - x, on.y + edge.top - y);
+        };
+        const reach = isFinger() ? THUMB : KNOB;
+        const shape = shapeInHand();
+        const { held } = marked;
+        const [mine] = (shape ? handlesOf(shape, size) : [])
+            .map(([handle, at]) => ({ handle, at, far: far(at) }))
+            .filter((h) => h.far < reach)
+            .sort((a, b) => a.far - b.far);
+        if (mine && shape) return { ...mine, shape, other: null };
+        const [other] = middles()
+            .filter(({ id, at }) => id !== held.id || at !== held.at)
+            .map((o) => ({ ...o, far: far(o.middle) }))
+            .filter((o) => o.far < reach)
+            .sort((a, b) => a.far - b.far);
+        if (other) {
+            const { id, at } = other;
+            return {
+                handle: 'middle',
+                shape: other.shape,
+                at: other.middle,
+                other: { id, at },
+            };
+        }
+        const inside =
+            x > edge.left && x < edge.right && y > edge.top && y < edge.bottom;
+        if (!shape || !inside || !holds(shape, size, shareAt(x, y)))
+            return null;
+        const at = handlesOf(shape, size)[0]![1];
+        return { handle: 'middle', shape, at, other: null };
+    }
+
+    /** where a new mask lies, from a point on the page; a linear comes in from whichever side is nearer */
+    function liesAt(kind: MaskKind, x: number, y: number): Lies {
+        const edge = canvas.getBoundingClientRect();
+        const low = y > (edge.top + edge.bottom) / 2;
+        const half =
+            kind === 'linear' ? edge.height * (low ? -FADES : FADES) : 0;
+        const [from, to] = [shareAt(x, y - half), shareAt(x, y + half)];
+        return { x: from.x, y: from.y, bx: to.x, by: to.y };
     }
 
     /** whether the date is under a point on the page */
@@ -735,7 +828,7 @@ export function buildStage(hears: StageHears): Stage {
     function putPoint(at: Point, done: boolean): void {
         const { x, y } = withinPicture(at);
         const { from, turn } = framed(size, frame);
-        hears.subject(
+        hears.halved(
             {
                 diopterAt: {
                     x: (from[0] + turn[0] * x + turn[2] * y) / size.width,
@@ -752,7 +845,7 @@ export function buildStage(hears: StageHears): Stage {
         const way = degrees(Math.atan2(y, x));
         const near = Math.round(way / 90) * 90;
         const to = ((Math.abs(way - near) < SNAP ? near : way) * Math.PI) / 180;
-        hears.subject(
+        hears.halved(
             { diopterWay: wayOf(Math.cos(to), Math.sin(to), size, frame) },
             false,
         );
@@ -792,22 +885,17 @@ export function buildStage(hears: StageHears): Stage {
         }
         const [dx, dy] = lieOf(halved.diopterWay, size, frame);
         const to = Math.atan2(dy, dx) + ((x + y) * 5 * Math.PI) / 180;
-        hears.subject(
+        hears.halved(
             { diopterWay: wayOf(Math.cos(to), Math.sin(to), size, frame) },
             true,
         );
     });
 
-    /** the cursor for a grip, by which way it pulls from the middle */
-    function gripCursor(grip: Grip | null, x: number, y: number): string {
-        if (!grip || !marked?.still) return '';
-        if (grip === 'middle') return 'move';
-        const at = under(x, y);
-        const on = lying(size, frame, marked.still);
-        const way = degrees(Math.atan2(at.y - on.y, at.x - on.x)) + 360;
-        return (
-            ['ew', 'nwse', 'ns', 'nesw'][Math.round(way / 45) % 4]! + '-resize'
-        );
+    function gripCursor(x: number, y: number): string {
+        const grip = gripOf(x, y);
+        if (!grip) return '';
+        if (grip.other) return 'pointer';
+        return grip.handle === 'middle' ? 'move' : 'grab';
     }
 
     const zooming = (): boolean => !framing && (borrowed ?? tool) === 'zoom';
@@ -832,8 +920,6 @@ export function buildStage(hears: StageHears): Stage {
             x <= inside.right &&
             y >= inside.top &&
             y <= inside.bottom;
-        if (drawing && on && !borrowed)
-            return { kind: 'draw', x, y, was: marked?.still ?? null };
         if (zooming())
             return way === 'box'
                 ? { kind: 'box', x, y }
@@ -845,6 +931,15 @@ export function buildStage(hears: StageHears): Stage {
             return mark === 'point'
                 ? { kind: mark, x, y, at, was: halved.diopterAt }
                 : { kind: mark, x, y, at, was: halved.diopterWay };
+        }
+        // so can a mask's
+        const grip = gripOf(x, y);
+        if (grip) {
+            const { handle, shape, at, other } = grip;
+            if (other) hears.picked(other);
+            const from = shareAt(x, y);
+            const off = { x: at.x - from.x, y: at.y - from.y };
+            return { kind: 'shape', x, y, handle, shape, off };
         }
         if (bending && on) return { kind: 'bend', x, y, from: frame };
         if (moving && on) return { kind: 'shot', x, y };
@@ -869,11 +964,6 @@ export function buildStage(hears: StageHears): Stage {
             return { kind: 'date', x, y, off };
         }
         if (pinning && !borrowed) return { kind: 'pin', x, y };
-        const grip = gripOf(x, y);
-        if (grip && marked?.still) {
-            const { still, feather } = marked;
-            return { kind: 'subject', x, y, grip, still, feather };
-        }
         return { kind: 'look', x, y, middle };
     }
 
@@ -961,15 +1051,10 @@ export function buildStage(hears: StageHears): Stage {
                     ? 'move'
                     : cursorOf(sideAt(x, y));
             before.style.cursor = framing ? finder.style.cursor : '';
-            const mark = drawing ? null : markAt(x, y);
+            const mark = markAt(x, y);
             const dated = !mark && onDate(x, y);
             node.style.cursor = mark ? 'grab' : '';
-            canvas.style.cursor =
-                drawing && !borrowed
-                    ? 'crosshair'
-                    : mark || dated
-                      ? 'grab'
-                      : gripCursor(gripOf(x, y), x, y);
+            canvas.style.cursor = mark || dated ? 'grab' : gripCursor(x, y);
             return;
         }
         if ('x' in drag) {
@@ -1046,33 +1131,13 @@ export function buildStage(hears: StageHears): Stage {
                 line.style.rotate = `${degrees(Math.atan2(y - drag.y, x - drag.x))}deg`;
                 return;
             }
-            case 'draw':
-                hears.subject(
-                    {
-                        still: ovalIn(
-                            size,
-                            frame,
-                            under(drag.x, drag.y),
-                            under(x, y),
-                        ),
-                    },
-                    false,
-                );
+            case 'shape': {
+                const at = shareAt(x, y);
+                const { shape, handle, off } = drag;
+                const to = { x: at.x + off.x, y: at.y + off.y };
+                hears.shaped(pulledTo(shape, size, handle, to), false);
                 return;
-            case 'subject':
-                hears.subject(
-                    dragged(
-                        size,
-                        frame,
-                        drag.still,
-                        drag.feather,
-                        drag.grip,
-                        under(drag.x, drag.y),
-                        under(x, y),
-                    ),
-                    false,
-                );
-                return;
+            }
             case 'grab':
                 hears.grabbed(drag.spot, drag.y - y, false);
                 return;
@@ -1178,20 +1243,9 @@ export function buildStage(hears: StageHears): Stage {
                 );
                 return;
             }
-            case 'draw': {
-                if (!moved) return;
-                const far = Math.hypot(x - was.x, y - was.y);
-                const kept = dropped && far >= SLIP;
-                hears.subject(kept ? {} : { still: was.was }, true);
-                if (kept) hears.drawn();
+            case 'shape':
+                if (moved) hears.shaped(dropped ? {} : was.shape, true);
                 return;
-            }
-            case 'subject': {
-                const { still, feather } = was;
-                if (moved)
-                    hears.subject(dropped ? {} : { still, feather }, true);
-                return;
-            }
             case 'grab':
                 if (moved)
                     hears.grabbed(was.spot, dropped ? was.y - y : null, true);
@@ -1201,11 +1255,11 @@ export function buildStage(hears: StageHears): Stage {
                 return;
             case 'point':
                 if (moved)
-                    hears.subject(dropped ? {} : { diopterAt: was.was }, true);
+                    hears.halved(dropped ? {} : { diopterAt: was.was }, true);
                 return;
             case 'handle':
                 if (moved)
-                    hears.subject(dropped ? {} : { diopterWay: was.was }, true);
+                    hears.halved(dropped ? {} : { diopterWay: was.was }, true);
                 return;
             case 'turn':
                 turn(dropped ? Math.round(was.angle / 90) : 0, was.angle);
@@ -1357,23 +1411,74 @@ export function buildStage(hears: StageHears): Stage {
         setMoving: (on) => {
             moving = on;
         },
-        setDrawing: (on) => {
-            drawing = on;
-            canvas.style.cursor = '';
+        outline: (layers, held) => {
+            marked = held && { layers, held };
+            const shape = shapeInHand();
+            marks.hidden = !shape;
+            if (!shape || !held) return;
+            // a slider's every step comes through here
+            const as = JSON.stringify([
+                layers.map(({ id, hidden, shapes }) => [id, hidden, shapes]),
+                held,
+                size.width,
+                size.height,
+                frame,
+                view,
+                sharpness(),
+            ]);
+            if (as === outlined) return;
+            outlined = as;
+            const { solid: rim, dashed: faint, closed } = linesOf(shape, size);
+            const drawn = (points: Point[]): string =>
+                points
+                    .map((at, i) => {
+                        const { x, y } = onFigure(at);
+                        return `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
+                    })
+                    .join('') + (closed && points.length ? 'Z' : '');
+            for (const path of [shadow, solid])
+                path.setAttribute('d', drawn(rim));
+            dashed.setAttribute('d', drawn(faint));
+            marks.classList.toggle('fs-cuts', shape.cut);
+            const knob = (at: Point, name: string): HTMLElement => {
+                const node = el('i', name);
+                const { x, y } = onFigure(at);
+                node.style.left = `${x}px`;
+                node.style.top = `${y}px`;
+                return node;
+            };
+            knobs.replaceChildren(
+                ...middles()
+                    .filter(({ id, at }) => id !== held.id || at !== held.at)
+                    .map((o) =>
+                        knob(
+                            o.middle,
+                            `fs-others${o.id === held.id ? '' : ' fs-far'}${o.shape.cut ? ' fs-cut' : ''}`,
+                        ),
+                    ),
+                ...handlesOf(shape, size).map(([handle, at]) =>
+                    knob(at, handle === 'middle' ? 'fs-middle' : ''),
+                ),
+            );
         },
-        outline: (look) => {
-            marked = look;
-            marks.hidden = !look?.still;
-            if (!look?.still) return;
-            const on = lying(size, frame, look.still);
-            // picture pixels to a css pixel
-            const step = view.scale * sharpness();
-            oval.style.left = `${(on.x - view.x) / step}px`;
-            oval.style.top = `${(on.y - view.y) / step}px`;
-            oval.style.width = `${(on.across * 2) / step}px`;
-            oval.style.height = `${(on.down * 2) / step}px`;
-            oval.style.rotate = `${on.angle}deg`;
-            feather.style.inset = `${fadeOf(look.feather) * -50}%`;
+        lies: (kind, x, y) => {
+            const edge = canvas.getBoundingClientRect();
+            const on =
+                x >= edge.left &&
+                x <= edge.right &&
+                y >= edge.top &&
+                y <= edge.bottom;
+            return on ? liesAt(kind, x, y) : null;
+        },
+        middling: (kind) => {
+            const edge = canvas.getBoundingClientRect();
+            // a linear is mostly for skies
+            const down = kind === 'linear' ? 0.3 : 0.5;
+            return liesAt(
+                kind,
+                edge.left + edge.width / 2,
+                edge.top + edge.height * down,
+            );
         },
         halve: (look) => {
             halved = look;

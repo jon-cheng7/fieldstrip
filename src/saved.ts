@@ -1,8 +1,8 @@
-// Your own looks, kept in the browser. A look leaves out the subject, as that belongs to one photo
+// Your own looks, kept in the browser. A look leaves out the layers and the subject, as those belong to one photo
 
 import { mended, START, type Look } from './look.ts';
 
-type Worn = Omit<Look, 'still' | 'feather' | 'invert'>;
+type Worn = Omit<Look, 'layers' | 'subject' | 'subjectOnly'>;
 
 export interface Saved {
     name: string;
@@ -12,11 +12,11 @@ export interface Saved {
 const KEPT = 'fs-looks';
 
 export function wornOf(look: Look): Worn {
-    const { still: _, feather: _f, invert: _i, ...worn } = look;
+    const { layers: _, subject: _s, subjectOnly: _o, ...worn } = look;
     return worn;
 }
 
-/** the same but for the subject */
+/** the same but for what's left out */
 export function alike(a: Worn, b: Worn): boolean {
     const keys = Object.keys(wornOf(START)) as (keyof Worn)[];
     return keys.every(

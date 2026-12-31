@@ -23,11 +23,14 @@ import {
     type Ratio,
     type Shape,
 } from './frame.ts';
+import { dialOf, type Hand } from './hand.ts';
 import { icon, type IconName } from './icons.ts';
 import { keyRow } from './keys.ts';
+import { EDIT_NAMES, type Edits } from './layers.ts';
 import { buildLeaker } from './leaker.ts';
 import { START, type Dial, type Look, type Swatch } from './look.ts';
-import type { PartName } from './model.ts';
+import { buildMasker } from './masker.ts';
+import type { MenuName, PartName } from './model.ts';
 import type { Photo } from './photo.ts';
 import { TONES, toneColour } from './preview.ts';
 import { buildRibber } from './ribber.ts';
@@ -40,6 +43,7 @@ import { buildTray } from './tray.ts';
 import { buildSplitter } from './splitter.ts';
 import { COPPER } from './solarise.ts';
 import { ORIGINAL, styleOf } from './styles.ts';
+import { buildSubject } from './subject.ts';
 import { buildSwatches } from './swatches.ts';
 
 /** `done` is false while a slider is still being dragged */
@@ -57,8 +61,6 @@ export interface Handling {
     tilt(degrees: number, done: boolean): void;
     /** starts or stops drawing a line to level by */
     level(on: boolean): void;
-    /** the next drag on the photo draws around the subject */
-    draw(on: boolean): void;
     /** drags on the photo tip it, for perspective */
     bend(on: boolean): void;
     unbend(): void;
@@ -77,15 +79,15 @@ export interface Handling {
 export interface Panel {
     node: HTMLElement;
     sync(look: Look): void;
+    /** the same, for a change to the layer in hand that's still going on */
+    touch(look: Look): void;
     frame(frame: Frame): void;
     /** the line is drawn, or given up */
     levelled(): void;
     /** a trichrome's shot is to be dragged, so nothing else is */
     moving(): void;
-    /** the subject's ellipse is drawn */
-    drawn(): void;
-    /** shows a part's menu; null once the camera is shut */
-    hold(part: PartName | null): void;
+    /** shows a part's menu, or the layers'; null once it's shut */
+    hold(part: MenuName | null): void;
     describe(photo: Photo): void;
     wear(finish: FinishName): void;
     /** `middle` is the photo's middle tone */
@@ -207,7 +209,7 @@ function fileName(name: string): HTMLElement {
 /** the tray's usual height, which the photo makes room for; it must match --fs-rest */
 const TRAY = 210;
 
-/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `skin` picks the skin, `balance` finds the white balance, `dropper` picks colours, which `only` shows; `sun` puts the flare on a light; `flame` picks what Burn burns; `glide` moves the sliders to a look; `colours` finds the photo's main ones */
+/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `skin` picks the skin, `balance` finds the white balance, `dropper` picks colours, which `only` shows; `sun` puts the flare on a light; `flame` picks what Burn burns; `glide` moves the sliders to a look; `colours` finds the photo's main ones; `picture` asks for one to mask with, and `masking` hears when the mask's own settings are in use */
 export function buildPanel(
     parts: HTMLElement,
     cards: HTMLElement,
@@ -226,7 +228,12 @@ export function buildPanel(
     glide: (part: Partial<Look>) => void,
     slots: Slots,
     colours: () => Swatch['at'][],
+    hand: Hand,
+    picture: () => void,
+    masking: (on: boolean) => void,
 ): Panel {
+    /** the look on show */
+    let shownLook = START;
     const canvas = el('canvas', 'fs-chart');
     canvas.width = TONES * 4;
     canvas.height = 72;
@@ -284,45 +291,13 @@ export function buildPanel(
     ];
     // these do nothing without a vignette
     const edgeBody = el('fieldset', 'fs-set', ...edges.map((c) => c.node));
-    const setDrawing = (on: boolean): void => {
-        drawKey.setAttribute('aria-pressed', String(on));
-        handling.draw(on);
-    };
-    const drawKey = button(
-        '',
-        () => setDrawing(drawKey.getAttribute('aria-pressed') !== 'true'),
-        'fs-btn fs-key',
-    );
-    drawKey.append(icon('pencil'));
-    drawKey.title = 'Draw around your subject';
-    drawKey.setAttribute('aria-label', drawKey.title);
-    const feather = slider('Feather', 'feather', 0, change);
-    const invert = el('input', 'fs-tick');
-    invert.type = 'checkbox';
-    invert.addEventListener('change', () =>
-        change({ invert: invert.checked }, true),
-    );
-    const kept = el(
-        'div',
-        '',
-        feather.node,
-        el('label', 'fs-check', invert, 'Invert'),
-    );
-    const clear = clearKey('Clear subject', () =>
-        change({ still: null }, true),
-    );
+    const whose = buildSubject(hand, () => shownLook, change);
     // there's nothing to keep sharp until something moves
     const subject = el(
         'fieldset',
-        'fs-set fs-subject',
-        el(
-            'div',
-            'fs-title-row',
-            el('h3', 'fs-sub', 'Subject'),
-            drawKey,
-            clear,
-        ),
-        kept,
+        'fs-set',
+        el('h3', 'fs-sub', 'Subject'),
+        whose.node,
     );
     const flareKind = choice(
         'Kind of flare',
@@ -452,12 +427,9 @@ export function buildPanel(
                 node: subject,
                 sync: (look) => {
                     subject.disabled = !look.streak && !look.split;
-                    if (subject.disabled) setDrawing(false);
-                    kept.hidden = !look.still;
-                    clear.hidden = !look.still;
-                    drawKey.hidden = !!look.still;
-                    feather.sync(look);
-                    invert.checked = look.invert;
+                    // on phones the tray sees to this
+                    if (subject.disabled && !narrow.matches) hand.choose(false);
+                    whose.sync();
                 },
             },
             effect(
@@ -699,7 +671,46 @@ export function buildPanel(
     );
     finish.node.classList.add('fs-shapes', 'fs-thirds');
 
-    const menus: Record<PartName, HTMLElement> = {
+    const layerEdit = (key: keyof Edits): Control => {
+        const { low, start, now, move } = dialOf(hand, key);
+        const dial = buildSlider(EDIT_NAMES[key], low, start, move);
+        return { node: dial.node, sync: () => dial.show(now()) };
+    };
+    const soft = buildSlider('Feather', 0, 50, (value, done) =>
+        hand.reshape({ feather: value }, done),
+    );
+    const masker = buildMasker(
+        hand,
+        { node: soft.node, sync: () => soft.show(hand.shape()?.feather ?? 50) },
+        picture,
+    );
+    for (const [name, on] of [
+        ['pointerenter', true],
+        ['pointerleave', false],
+    ] as const)
+        masker.node.addEventListener(name, () => masking(on));
+    const styled = layerEdit('filter');
+    const layerControls: Control[] = [
+        heading('Mask'),
+        masker,
+        heading('Light'),
+        layerEdit('exposure'),
+        layerEdit('contrast'),
+        layerEdit('midtones'),
+        layerEdit('highlights'),
+        layerEdit('shadows'),
+        heading('Detail'),
+        layerEdit('clarity'),
+        heading('Colour'),
+        layerEdit('warmth'),
+        layerEdit('tint'),
+        layerEdit('saturation'),
+        styled,
+    ];
+    const layerBody = el('div', '', ...layerControls.map((c) => c.node));
+
+    const menus: Record<MenuName, HTMLElement> = {
+        layers: section('Layers', [], change, layerBody),
         filter: section(
             'Filter',
             [
@@ -749,9 +760,8 @@ export function buildPanel(
                 'vignetteSoft',
                 'streak',
                 'way',
-                'still',
-                'feather',
-                'invert',
+                'subject',
+                'subjectOnly',
                 'flareOn',
                 'flareKind',
                 'flareAt',
@@ -875,6 +885,9 @@ export function buildPanel(
             only,
             colours,
             release: slots.release,
+            hand,
+            picture,
+            masking,
         },
     );
     const grip = buildGrip(
@@ -885,7 +898,7 @@ export function buildPanel(
     node.setAttribute('aria-label', 'Controls');
 
     /** the part whose menu is out */
-    let held: PartName | null = null;
+    let held: MenuName | null = null;
     /** where everything the tray borrows goes back to */
     const homes = [
         parts,
@@ -923,7 +936,15 @@ export function buildPanel(
     return {
         node,
         sync: (look) => {
-            for (const c of Object.values(controls).flat()) c.sync(look);
+            shownLook = look;
+            for (const c of [
+                ...Object.values(controls).flat(),
+                ...layerControls,
+            ])
+                c.sync(look);
+            layerBody.inert = !hand.layer();
+            layerBody.classList.toggle('fs-none-yet', layerBody.inert);
+            styled.node.hidden = styleOf(look.style) === ORIGINAL;
             tray.sync(look);
             styleBody.disabled = styleOf(look.style) === ORIGINAL;
             for (const c of filmOnly) c.node.hidden = look.grain !== 'film';
@@ -935,12 +956,16 @@ export function buildPanel(
                 setBending(false);
                 slots.release();
             }
-            if (part !== 'shutter') setDrawing(false);
+            if (part !== 'shutter') hand.choose(false);
             held = part;
             if (narrow.matches) tray.open(part);
             if (!part) return;
             for (const [name, menu] of Object.entries(menus))
                 menu.hidden = name !== part;
+        },
+        touch: (look) => {
+            if (narrow.matches) return tray.sync(look);
+            for (const c of layerControls) c.sync(look);
         },
         frame: (frame) => {
             shape.press(frame.shape);
@@ -967,10 +992,6 @@ export function buildPanel(
         moving: () => {
             setLevelling(false);
             setBending(false);
-        },
-        drawn: () => {
-            setDrawing(false);
-            tray.drawn();
         },
         wear: (name) => {
             finish.press(name);

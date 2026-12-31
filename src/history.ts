@@ -5,6 +5,7 @@ import { isTipped } from './bend.ts';
 import type { Border } from './border.ts';
 import { isLocked, type Frame } from './frame.ts';
 import { GRADE, readyIn, REGIONS } from './grade.ts';
+import { EDIT_NAMES, UNTOUCHED, type Edits, type Layer } from './layers.ts';
 import { START, type Look, type Swatch } from './look.ts';
 import { FACES, MONTHS, type Stamp } from './stamp.ts';
 import { styleOf } from './styles.ts';
@@ -69,9 +70,9 @@ const NAMES: Record<keyof Look, string> = {
     toned: 'Solarise tint',
     streak: 'Long exposure',
     way: 'Streak direction',
-    still: 'Subject',
-    feather: 'Subject feather',
-    invert: 'Subject invert',
+    layers: 'Layer',
+    subject: 'Subject',
+    subjectOnly: 'Subject',
     split: 'Colour split',
     splitKind: 'Colour split',
     splitWay: 'Split direction',
@@ -128,7 +129,9 @@ const NAMES: Record<keyof Look, string> = {
 };
 
 /** places in the photo, which go along with its perspective */
-const PLACED: (keyof Look)[] = ['still', 'flareAt', 'prismAt', 'diopterAt'];
+const PLACED: (keyof Look)[] = ['layers', 'flareAt', 'prismAt', 'diopterAt'];
+/** a layer can take the subject with it, or become it */
+const LAYERED: (keyof Look)[] = ['layers', 'subject', 'subjectOnly'];
 /** what one drag on the glow pad can change */
 const PAD: (keyof Look)[] = ['halation', 'hue', 'spread'];
 
@@ -146,6 +149,37 @@ function describeSwatches(
             if (swatch[key] !== was[i]![key])
                 return [`Colour ${key}`, String(swatch[key]).replace('-', '−')];
     return ['Colour', ''];
+}
+
+function describeLayers(
+    was: readonly Layer[],
+    now: readonly Layer[],
+): [name: string, value: string] {
+    const added = now.find(({ id }) => !was.some((l) => l.id === id));
+    if (added) return ['New layer', added.name];
+    const gone = was.filter(({ id }) => !now.some((l) => l.id === id));
+    if (gone.length > 1) return ['Reset', ''];
+    if (gone[0]) return ['Delete layer', gone[0].name];
+    if (now.some(({ id }, i) => was[i]!.id !== id)) return ['Layer order', ''];
+    const i = now.findIndex((layer, i) => !same(layer, was[i]));
+    const [before, after] = [was[i], now[i]];
+    if (!before || !after) return ['Layer', ''];
+    const { name } = after;
+    if (before.hidden !== after.hidden)
+        return [after.hidden ? 'Hide layer' : 'Show layer', name];
+    if (before.invert !== after.invert)
+        return [`${name} invert`, after.invert ? 'on' : 'off'];
+    if (!same(before.shapes, after.shapes)) return [`${name} mask`, ''];
+    const dials = (Object.keys(UNTOUCHED) as (keyof Edits)[]).filter(
+        (key) => before.edits[key] !== after.edits[key],
+    );
+    const [dial] = dials;
+    return dial && dials.length === 1
+        ? [
+              `${name} ${EDIT_NAMES[dial].toLowerCase()}`,
+              String(after.edits[dial]).replace('-', '−'),
+          ]
+        : [`${name} reset`, ''];
 }
 
 function describeBorder(was: Border, now: Border): string {
@@ -228,6 +262,8 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
         return [NAMES.split, String(after.look.split)];
     if (rest.length && within(PAD)) return ['Glow', ''];
     if (rest.length && within(AUTO)) return ['Auto', ''];
+    if (key === 'layers' && looks.every((k) => LAYERED.includes(k)))
+        return describeLayers(before.look.layers, after.look.layers);
     if (!key || rest.length) return ['Reset', ''];
     const value = after.look[key];
     if (key === 'style') return [NAMES[key], styleOf(after.look.style).name];
@@ -242,8 +278,12 @@ function describe(before: Edit, after: Edit): [name: string, value: string] {
         key === 'diopterWay'
     )
         return [NAMES[key], ''];
-    if (key === 'still' || key === 'toned')
-        return [NAMES[key], value ? '' : 'removed'];
+    if (key === 'toned') return [NAMES[key], value ? '' : 'removed'];
+    if (key === 'subject') {
+        const layer = after.look.layers.find(({ id }) => id === value);
+        return [NAMES[key], layer?.name ?? 'removed'];
+    }
+    if (key === 'subjectOnly') return [NAMES[key], value ? 'moving' : 'sharp'];
     if (typeof value === 'boolean') return [NAMES[key], value ? 'on' : 'off'];
     return [NAMES[key], String(value).replace('-', '−')];
 }

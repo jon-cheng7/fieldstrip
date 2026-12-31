@@ -1,8 +1,8 @@
 // The long exposure: the photo streaked as if the camera moved while the shutter was open
 
 import type { Look } from './look.ts';
+import { stirred, type Ground } from './masks.ts';
 import { smooth } from './recolour.ts';
-import { stirred } from './subject.ts';
 
 /** the longest streak, as a share of the picture's long side */
 const LONGEST = 0.3;
@@ -22,10 +22,11 @@ const REAL = Float32Array.from({ length: 256 }, (_, i) => {
     return v / (1 - HIDDEN * v);
 });
 
-/** streaks a small copy of the photo; `turn` goes from the picture to the photo, and `long` is the picture's long side in the copy's pixels. Matches expose() in develop.glsl */
+/** streaks a small copy of the photo, whose masks go by `ground`; `turn` goes from the picture to the photo, and `long` is the picture's long side in the copy's pixels. Matches expose() in develop.glsl */
 export function streaked(
     image: ImageData,
     look: Look,
+    ground: Ground,
     turn: ArrayLike<number>,
     long: number,
     most = Infinity,
@@ -35,7 +36,7 @@ export function streaked(
     const [across, down] = streakOf(look, long);
     const dx = turn[0]! * across + turn[2]! * down;
     const dy = turn[1]! * across + turn[3]! * down;
-    const moves = stirred(look, image);
+    const moves = stirred(look, image, ground);
     const made = new ImageData(width, height);
     for (let y = 0, i = 0; y < height; y++)
         for (let x = 0; x < width; x++, i += 4) {

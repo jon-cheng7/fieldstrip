@@ -1,10 +1,18 @@
 // The camera, at the foot of the photo. It comes apart when you point at it, and each part opens a menu; it folds
-// up whenever you turn to something else, and the menu stays. On phones it turns into the tray instead
+// up whenever you turn to something else, and the menu stays. On phones it turns into the tray instead.
+// The film stack beside it opens the layers
 
 import { button, el, pen } from './dom.ts';
 import { FINISHES, type FinishName } from './finish.ts';
 import type { Look } from './look.ts';
-import { BANDS, ORDER, type PartName, type Vec } from './model.ts';
+import {
+    BANDS,
+    ORDER,
+    STACK,
+    type MenuName,
+    type PartName,
+    type Vec,
+} from './model.ts';
 import { toneColour } from './preview.ts';
 import { drawCamera, type Drawn } from './raster.ts';
 import { narrow } from './touch.ts';
@@ -27,6 +35,12 @@ const LABEL_GAP = 82;
 /** an icon's size, in css pixels; small, so it's drawn finer than the camera */
 const ICON = { width: 46, height: 40 };
 const TURN = { yaw: 1.05, tilt: 0.16 };
+/** the film stack's drawing, in its own pixels; it matches .fs-stack */
+const PILE = { width: 64, height: 72 };
+/** how far each of its sheets rises when they fan out */
+const FANNED = [0, 0.75, 1.5];
+/** how far each sinks to make way for the other, in css pixels */
+const SINKS = { camera: 80, stack: 100 };
 
 const LABELS: [PartName, string][] = [
     ['filter', 'Filter'],
@@ -46,6 +60,8 @@ export interface Camera {
     letGo(shut: boolean): void;
     sync(look: Look): void;
     wear(finish: FinishName): void;
+    /** whether the layers' floating menu is out */
+    popped(on: boolean): void;
 }
 
 const clamp = (v: number, low: number, high: number): number =>
@@ -58,18 +74,25 @@ const uneased = (v: number): number =>
     v < 0.5 ? Math.cbrt(v / 4) : 1 - Math.cbrt(2 - 2 * v) / 2;
 
 /**
- * `onHold` hears which part is in hand, or null once the camera shuts.
- * `onMove` hears how open its menu is, 0-1, on every frame that changes it
+ * `onHold` hears which part is in hand, or the film stack, or null once their menu shuts.
+ * `onMove` hears how open that is, 0-1, on every frame that changes it.
+ * `onPop` hears the key for the layers' floating menu
  */
 export function buildCamera(
-    onHold: (part: PartName | null) => void,
+    onHold: (part: MenuName | null) => void,
     onMove: (openness: number) => void,
+    onPop: () => void,
 ): Camera {
     const canvas = el('canvas', 'fs-camera');
     const ctx = pen(canvas);
-    const opener = button('', () => hold(held), 'fs-opener');
+    const opener = button('', () => hold(part), 'fs-opener');
     opener.setAttribute('aria-label', 'Open the camera');
     opener.setAttribute('aria-expanded', 'false');
+    const stack = el('canvas', 'fs-stack');
+    stack.width = PILE.width;
+    stack.height = PILE.height;
+    const stackKey = button('', () => hold('layers'), 'fs-opener fs-unstack');
+    stackKey.setAttribute('aria-label', 'Open the layers');
     const tags = LABELS.map(([part, text]) => ({
         part,
         node: button(text, () => hold(part), 'fs-tag'),
@@ -84,11 +107,39 @@ export function buildCamera(
         key.append(picture, text);
         return { part, node: key, picture, ctx: pen(picture) };
     });
-    const iconRow = el('div', 'fs-parts', ...icons.map((i) => i.node));
+    /** the ways between the two, in the same row */
+    const cell = (text: string, act: () => void, beside = '') => {
+        const picture = el('canvas');
+        picture.width = ICON.width;
+        picture.height = ICON.height;
+        const key = button('', act, `fs-part ${beside}`.trim());
+        key.append(picture, text);
+        return { node: key, ctx: pen(picture) };
+    };
+    const toLayers = cell('Layers', () => pick('layers'), 'fs-other');
+    const toCamera = cell('Camera', () => pick(part), 'fs-other');
+    const popKey = cell('Layers', onPop);
+    popKey.node.setAttribute('aria-pressed', 'false');
+    const iconRow = el(
+        'div',
+        'fs-parts',
+        toCamera.node,
+        popKey.node,
+        ...icons.map((i) => i.node),
+        toLayers.node,
+    );
     iconRow.setAttribute('role', 'group');
     iconRow.setAttribute('aria-label', 'Parts of the camera');
-    const node = el('section', 'fs-dock', canvas, tagRow, opener);
-    node.setAttribute('aria-label', 'Camera');
+    const node = el(
+        'section',
+        'fs-dock',
+        canvas,
+        stack,
+        tagRow,
+        opener,
+        stackKey,
+    );
+    node.setAttribute('aria-label', 'Camera and layers');
 
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
     /** its menu is out */
@@ -101,12 +152,18 @@ export function buildCamera(
     let slippedAt = { x: 0, y: 0 };
     /** just folded by hand, so the pointer still over it doesn't count until it has left */
     let dismissed = false;
-    let held: PartName = 'filter';
+    let held: MenuName = 'filter';
+    /** the camera's part that was last in hand */
+    let part: PartName = 'filter';
     /** 0-1, even over time; easing comes after */
     let opened = 0;
     /** a hand is on the menu's grip */
     let pulled = false;
     let apart = 0;
+    /** how far the film stack is fanned out */
+    let fan = 0;
+    /** the fan and finish it was last drawn with */
+    let fanned = '';
     const lifts = ORDER.map(() => 0);
     const turn = { ...TURN };
     let bands: Vec[] = [];
@@ -127,16 +184,22 @@ export function buildCamera(
         last = now;
         const before = opened;
         const phone = narrow.matches;
-        const ready = !phone || apart === 1;
+        const layers = held === 'layers';
+        const ready = !phone || (layers ? fan : apart) === 1;
         const goal = pulled ? opened : open && ready ? 1 : 0;
         const stride = calm.matches ? 1 : gone / (phone ? STAGE : OPENING);
         opened = clamp(goal, opened - stride, opened + stride);
-        const spread = (phone ? open || opened > 0 : minded) ? 1 : 0;
+        const out = open || opened > 0;
+        const spread = (phone ? out && !layers : minded) ? 1 : 0;
         const beforeApart = apart;
         apart = clamp(spread, apart - stride, apart + stride);
+        const fans = (phone ? out : open) && layers ? 1 : 0;
+        const beforeFan = fan;
+        fan = clamp(fans, fan - stride, fan + stride);
         let moving =
             opened !== goal ||
             apart !== spread ||
+            fan !== fans ||
             (phone && !pulled && open !== opened > 0);
 
         const settle = calm.matches ? 1 : 1 - Math.exp(-gone / 70);
@@ -160,7 +223,8 @@ export function buildCamera(
         }
         if (apart !== beforeApart)
             node.style.setProperty('--fs-apart', ease(apart).toFixed(4));
-        if (opened !== before || apart !== beforeApart) land();
+        if (opened !== before || apart !== beforeApart || fan !== beforeFan)
+            land();
         draw();
         if (moving) due = requestAnimationFrame(frame);
     }
@@ -172,8 +236,17 @@ export function buildCamera(
         // the icons take over from the camera as they set off
         const swap = phone ? clamp(up * 6, 0, 1) : 0;
         node.style.opacity = swap ? String(1 - swap) : '';
-        opener.inert = minded || (phone && (open || opened > 0));
-        const flying = up > 0 && up < 1;
+        const out = phone && (open || opened > 0);
+        opener.inert = minded || out;
+        stackKey.inert = minded || out;
+        // each sinks out of the other's way
+        const sunk = phone ? ease(fan) * SINKS.camera : 0;
+        canvas.style.transform = sunk ? `translateY(${sunk}px)` : '';
+        const gone = ease(apart);
+        stack.style.transform = gone
+            ? `translateY(${gone * SINKS.stack}px)`
+            : '';
+        const flying = up > 0 && up < 1 && held !== 'layers';
         iconRow.classList.toggle('fs-flying', flying);
         iconRow.style.setProperty('--fs-up', flying ? up.toFixed(3) : '1');
         const tall = iconRow.offsetHeight;
@@ -211,6 +284,7 @@ export function buildCamera(
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
 
+        drawStack();
         const t = ease(apart);
         const corner = {
             wide: opener.offsetWidth / CHUNK,
@@ -236,7 +310,7 @@ export function buildCamera(
                 high: mix(corner.high - 6, height - head - foot, t),
             },
             lifts,
-            minded && open ? held : null,
+            minded && open && held !== 'layers' ? held : null,
             bands,
             finish,
         );
@@ -254,6 +328,38 @@ export function buildCamera(
                 `${Math.round(x * CHUNK) - at}px`,
             );
         }
+    }
+
+    function drawStack(): void {
+        const as = `${fan} ${finish.build} ${finish.leather}`;
+        if (as === fanned) return;
+        fanned = as;
+        const { width, height } = PILE;
+        const pose = {
+            apart: 0,
+            yaw: 0.6,
+            tilt: 0.5,
+            x: width / 2,
+            y: 54,
+            wide: 50,
+            high: 30,
+        };
+        const lifted = FANNED.map((v) => v * ease(fan));
+        pen(stack).putImageData(
+            drawCamera(
+                width,
+                height,
+                pose,
+                lifted,
+                null,
+                bands,
+                finish,
+                undefined,
+                STACK,
+            ).image,
+            0,
+            0,
+        );
     }
 
     function drawIcons(): void {
@@ -283,26 +389,65 @@ export function buildCamera(
                 0,
                 0,
             );
+        const whole = { ...pose, yaw: 0.6, tilt: 0.3, wide: 42, high: 36 };
+        toCamera.ctx.putImageData(
+            drawCamera(width, height, whole, level, null, bands, finish).image,
+            0,
+            0,
+        );
     }
 
-    /** puts a part in hand, and shows its menu */
-    function pick(part: PartName): void {
-        held = part;
+    function drawPiles(): void {
+        const { width, height } = ICON;
+        const pose = {
+            apart: 0,
+            yaw: 0.6,
+            tilt: 0.5,
+            x: width / 2,
+            y: height / 2,
+            wide: 42,
+            high: 36,
+        };
+        const flat = FANNED.map(() => 0);
+        const piled = drawCamera(
+            width,
+            height,
+            pose,
+            flat,
+            null,
+            bands,
+            finish,
+            undefined,
+            STACK,
+        ).image;
+        for (const { ctx: small } of [toLayers, popKey])
+            small.putImageData(piled, 0, 0);
+    }
+
+    /** puts a part or the film stack in hand, and shows its menu */
+    function pick(next: MenuName): void {
+        held = next;
+        if (next !== 'layers') part = next;
+        // behind the tray, the two trade places at once
+        if (narrow.matches && opened > 0) {
+            fan = next === 'layers' ? 1 : 0;
+            apart = 1 - fan;
+        }
         show();
-        onHold(part);
+        onHold(next);
         wake();
     }
 
-    function hold(part: PartName): void {
+    function hold(next: MenuName): void {
         const opening = !minded;
         const focused = opener.matches(':focus-visible');
         clearTimeout(waiting);
         open = true;
-        minded = !narrow.matches;
+        minded = !narrow.matches && next !== 'layers';
         slipped = false;
-        pick(part);
+        pick(next);
         if (opening && focused)
-            tags.find((tag) => tag.part === part)?.node.focus();
+            tags.find((tag) => tag.part === next)?.node.focus();
         wake();
     }
 
@@ -316,7 +461,7 @@ export function buildCamera(
         open = minded = false;
         show();
         onHold(null);
-        opener.focus({ preventScroll: true });
+        (held === 'layers' ? stackKey : opener).focus({ preventScroll: true });
         wake();
     }
 
@@ -340,6 +485,9 @@ export function buildCamera(
         land();
         opener.setAttribute('aria-expanded', String(minded));
         tagRow.inert = !minded;
+        const layers = held === 'layers';
+        for (const { node: key } of [...icons, toLayers]) key.hidden = layers;
+        for (const { node: key } of [toCamera, popKey]) key.hidden = !layers;
         for (const tag of [...tags, ...icons])
             tag.node.setAttribute(
                 'aria-pressed',
@@ -417,16 +565,16 @@ export function buildCamera(
     });
     canvas.addEventListener('pointerup', (e) => {
         if (!grab) return;
-        const part = dragged ? null : under(e);
+        const on = dragged ? null : under(e);
         const box = canvas.getBoundingClientRect();
         const outside =
             e.clientX < box.left ||
             e.clientX > box.right ||
             e.clientY < box.top;
         grab = null;
-        if (part) hold(part);
+        if (on) hold(on);
         // a click beside it puts it away, and a drag may end somewhere else
-        else if (!dragged && apart < 1) hold(held);
+        else if (!dragged && apart < 1) hold(part);
         else if (!dragged) {
             dismissed = true;
             mind(false);
@@ -439,7 +587,7 @@ export function buildCamera(
     }).observe(node);
     show();
     narrow.addEventListener('change', () => {
-        minded = open && !narrow.matches;
+        minded = open && !narrow.matches && held !== 'layers';
         show();
         wake();
     });
@@ -460,16 +608,21 @@ export function buildCamera(
             if (shut) close();
             wake();
         },
+        popped: (on) => popKey.node.setAttribute('aria-pressed', String(on)),
         wear: (name) => {
             finish = FINISHES[name];
             drawIcons();
+            drawPiles();
             wake();
         },
         sync: (look) => {
-            bands = Array.from({ length: BANDS }, (_, i) => {
+            const next = Array.from({ length: BANDS }, (_, i) => {
                 const rgb = toneColour(look, i / (BANDS - 1)).match(/\d+/g);
                 return (rgb ?? [0, 0, 0]).map(Number) as Vec;
             });
+            // most changes leave the filter's colours alone
+            if (next.join() === bands.join()) return;
+            bands = next;
             drawIcons();
             wake();
         },

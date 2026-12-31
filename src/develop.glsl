@@ -15,6 +15,8 @@ uniform highp sampler3D uFilm;
 uniform highp sampler2D uRelief;
 uniform highp sampler2D uVeil;
 uniform highp sampler2D uHeld;
+// how much of each layer falls on each place in the straightened photo, four layers to a sheet
+uniform sampler2DArray uMasks;
 
 // a swirl's lights, plain in pass 4 and streaked after it, and how much of the picture they cover
 uniform highp sampler2D uLights;
@@ -61,11 +63,9 @@ uniform vec2 uStreak;
 // the colour split: 0 slides, 1 twists and 2 warps, and what splitOf() in split.ts gives for each
 uniform int uSplitKind;
 uniform vec2 uSplit;
-// the subject, which stays put: its middle in the photo's pixels and how far its edge fades, 0 for none
-// and below 0 when it's all that moves,
-// then what makes its ellipse a circle of 1
-uniform vec3 uStill;
-uniform mat2 uStillTurn;
+// which layer is the subject, which stays put, and -1 for none; then 1 when it's all that moves
+uniform int uSubject;
+uniform int uSubjectOnly;
 
 uniform float uGain;
 // how bright the photo's 1 is; more than white in a RAW
@@ -109,6 +109,20 @@ uniform vec4 uPicks[MOST];
 uniform vec3 uTweaks[MOST];
 // 1 to grey everything they don't reach
 uniform int uOnly;
+
+const int MOST_ON = MOST_LAYERS;
+// each layer that does something, lowest first: its light, contrast, shadows and highlights,
+// then its midtones, saturation, clarity and how much of the filter shows,
+// then its white balance, and 1 when any of that but the filter does something
+uniform int uLayers;
+uniform vec4 uLayerLight[MOST_ON];
+uniform vec4 uLayerRest[MOST_ON];
+uniform vec4 uLayerWhite[MOST_ON];
+// which of the masks is its own, and how many sheets those are on
+uniform int uLayerMask[MOST_ON];
+uniform int uSheets;
+// the layer to show in red, and -1 for none
+uniform int uReddened;
 
 // 1 when graded: the tints for shadows, midtones and highlights with their light, then the middle tone, the blending and how vivid all colours are
 uniform int uGraded;
@@ -228,10 +242,10 @@ float eased(float tone, float top) {
     return 0.6 + 0.4 * (1.0 - pow(1.0 - along, (top - 0.6) / 0.4));
 }
 
-float bowed(float tone) {
-    if (uContrast <= 1.0) return (tone - 0.5) * uContrast + 0.5;
+float bowed(float tone, float contrast) {
+    if (contrast <= 1.0) return (tone - 0.5) * contrast + 0.5;
     float off = clamp(tone, 0.0, 1.0) * 2.0 - 1.0;
-    return 0.5 + sign(off) * (1.0 - pow(1.0 - abs(off), uContrast)) * 0.5;
+    return 0.5 + sign(off) * (1.0 - pow(1.0 - abs(off), contrast)) * 0.5;
 }
 
 // a colour as its grey and how far each channel is from it, paled until it fits
@@ -291,11 +305,27 @@ vec3 smoothly(highp sampler2D from, vec2 at, float size) {
         + far.y * (near.x * textureLod(from, vec2(a.x, b.y), size).rgb + far.x * textureLod(from, b, size).rgb);
 }
 
-// how much a place in the photo moved, 0-1; matches stirred() in subject.ts
+// how much of a layer falls on a place in the photo, 0-1
+float falls(int layer, vec2 lies) {
+    return textureLod(uMasks, vec3(lies / uSize, float(layer / 4)), 0.0)[layer % 4];
+}
+
+// every layer's share of one place, read once for all of them
+vec4 shares[2];
+void share(vec2 lies) {
+    shares[0] = textureLod(uMasks, vec3(lies / uSize, 0.0), 0.0);
+    if (uSheets > 1) shares[1] = textureLod(uMasks, vec3(lies / uSize, 1.0), 0.0);
+}
+float shareOf(int i) {
+    int mask = uLayerMask[i];
+    return shares[mask / 4][mask % 4];
+}
+
+// how much a place in the photo moved, 0-1; matches stirred() in masks.ts
 float moves(vec2 lies) {
-    if (uStill.z == 0.0) return 1.0;
-    float beyond = smoothstep(1.0, 1.0 + abs(uStill.z), length(uStillTurn * (lies - uStill.xy)));
-    return uStill.z < 0.0 ? 1.0 - beyond : beyond;
+    if (uSubject < 0) return 1.0;
+    float on = falls(uSubject, lies);
+    return uSubjectOnly == 1 ? on : 1.0 - on;
 }
 
 // how much a point of a streak counts, from -1 to 1 along it
@@ -809,31 +839,33 @@ float skinned(vec3 c, float strong) {
         * (1.0 - smoothstep(0.55, 0.75, strong));
 }
 
-// matches lighting() in light.ts
-vec3 lit(vec3 c, float relief) {
-    c *= uGain * uWhite;
-    float top = uGain * max(uWhite.r, max(uWhite.g, uWhite.b));
-    c = under(c, uGain, top);
+// matches lighting() in light.ts. light is its gain, contrast, shadows and highlights; rest its midtones and saturation
+vec3 lit(vec3 c, float relief, vec3 white, vec4 light, vec2 rest) {
+    float contrast = light.y;
+    float more = rest.y;
+    c *= light.x * white;
+    float top = light.x * max(white.r, max(white.g, white.b));
+    c = under(c, light.x, top);
 
     float was = clamp(luma(c), 0.0, 1.0);
     // spares whatever is near black or white
-    float nudge = uLift * (1.0 - was) * (1.0 - was) * was * 4.0 + uPull * was * was
+    float nudge = light.z * (1.0 - was) * (1.0 - was) * was * 4.0 + light.w * was * was
         + relief * min(1.0, 6.0 * was * (1.0 - was));
-    c = fitted(bowed(was + nudge), (c - was) * (uContrast > 1.0 ? sqrt(uContrast) : uContrast));
+    c = fitted(bowed(was + nudge, contrast), (c - was) * (contrast > 1.0 ? sqrt(contrast) : contrast));
 
     float grey = luma(c);
-    if (uMore > 0.0) {
+    if (more > 0.0) {
         float most = max(c.r, max(c.g, c.b));
         float strong = (most - min(c.r, min(c.g, c.b))) / max(most, 1e-4);
         // dull colours gain the most, and strong ones go deeper instead
-        float deep = 1.0 - 0.12 * uMore * strong * strong;
-        float times = 1.0 + uMore * 1.2 * (1.0 - 0.75 * strong) * (1.0 - 0.45 * skinned(c, strong));
+        float deep = 1.0 - 0.12 * more * strong * strong;
+        float times = 1.0 + more * 1.2 * (1.0 - 0.75 * strong) * (1.0 - 0.45 * skinned(c, strong));
         c = fitted(grey * deep, (c - grey) * times * deep);
-    } else if (uMore < 0.0) c = fitted(grey, (c - grey) * (1.0 + uMore));
+    } else if (more < 0.0) c = fitted(grey, (c - grey) * (1.0 + more));
 
     // midtones: black and white stay put, and colour grows less than light, or dark skin turns orange
     grey = luma(c);
-    float times = pow(max(grey, 0.001), uBend);
+    float times = pow(max(grey, 0.001), rest.x);
     return fitted(grey * times, (c - grey) * min(times, pow(times, 0.25)));
 }
 
@@ -846,7 +878,37 @@ vec3 lightened(vec3 c, vec2 lies) {
         c = clamp(uAir + (c - uAir) * times, 0.0, 1.0);
     }
 
-    return lit(c, uDepth != 0.0 ? smoothly(uRelief, source(lies), 0.0).r * uDepth : 0.0);
+    float relief = uDepth != 0.0 ? smoothly(uRelief, source(lies), 0.0).r * uDepth : 0.0;
+    return lit(c, relief, uWhite, vec4(uGain, uContrast, uLift, uPull), vec2(uBend, uMore));
+}
+
+// how much of the filter the layers leave, 0-1: the highest one that changes it decides. This and the next match layering() in masks.ts
+float filtered(vec2 lies) {
+    float much = 1.0;
+    if (uLayers == 0) return much;
+    share(lies);
+    for (int i = 0; i < uLayers; i++)
+        if (uLayerRest[i].w != 1.0) much = mix(much, uLayerRest[i].w, shareOf(i));
+    return much;
+}
+
+// the layers' light and colour, from the lowest up. filtered() has read their shares
+vec3 layered(vec3 c, vec2 lies) {
+    float relief = 0.0;
+    for (int i = 0; i < uLayers; i++)
+        if (uLayerRest[i].z != 0.0) {
+            relief = smoothly(uRelief, source(lies), 0.0).r;
+            break;
+        }
+    for (int i = 0; i < uLayers; i++) {
+        if (uLayerWhite[i].w == 0.0) continue;
+        float on = shareOf(i);
+        if (on == 0.0) continue;
+        c = clamp(c, 0.0, 1.0);
+        vec4 rest = uLayerRest[i];
+        c = mix(c, lit(c, relief * rest.z, uLayerWhite[i].rgb, uLayerLight[i], rest.xy), on);
+    }
+    return c;
 }
 
 float levelled(vec3 c) {
@@ -906,13 +968,14 @@ vec3 dated(vec3 c, vec2 at) {
 vec4 tuned(vec3 c, vec2 lies, vec2 speck) {
     c = lightened(c, lies);
     float tone = levelled(c);
+    float strength = uStrength * filtered(lies);
     // dust that moved would be a smear, so it waits
     float dust = uPass == 1 ? 0.0 : dustAt(tone, speck);
     float red = clamp((c.r - max(c.g, c.b)) * 3.0, 0.0, 1.0) * uKeepReds;
     if (uIsFilm > 0.5) {
         float side = float(textureSize(uFilm, 0).x);
         vec3 lit = clamp((c - uFilmLevels.x) / (uFilmLevels.y - uFilmLevels.x) + uShift + dust, 0.0, 1.0);
-        c = mix(c + dust, textureLod(uFilm, (lit * (side - 1.0) + 0.5) / side, 0.0).rgb, uStrength);
+        c = mix(c + dust, textureLod(uFilm, (lit * (side - 1.0) + 0.5) / side, 0.0).rgb, strength);
     } else {
         // colours the style leaves alone get plain flecks
         vec3 ink = inkAt(tone + dust);
@@ -922,11 +985,12 @@ vec4 tuned(vec3 c, vec2 lies, vec2 speck) {
             ink = mix(ink, inkAt(hushed - uShift), leaf);
             if (uRim.x > 0.0) ink += (1.0 - ink) * rimAt(lies) * (1.0 - leaf) * inkAt(uRim.y - uShift);
         }
-        c = mix(c + dust, ink, (1.0 - max(uKeep, red)) * uStrength);
+        c = mix(c + dust, ink, (1.0 - max(uKeep, red)) * strength);
     }
 
     if (uSwatches > 0) c = recolour(clamp(c, 0.0, 1.0));
     if (uGraded == 1) c = grade(clamp(c, 0.0, 1.0));
+    if (uLayers > 0) c = layered(c, lies);
     return vec4(clamp(c, 0.0, 1.0), tone);
 }
 
@@ -983,7 +1047,7 @@ void main() {
         float dust = dustAt(held.a, speck);
         c += uIsFilm > 0.5
             ? vec3(dust)
-            : mix(vec3(dust), inkAt(held.a + dust) - inkAt(held.a), (1.0 - uKeep) * uStrength);
+            : mix(vec3(dust), inkAt(held.a + dust) - inkAt(held.a), (1.0 - uKeep) * uStrength * filtered(lies));
         c = clamp(c, 0.0, 1.0);
     }
 
@@ -1043,6 +1107,8 @@ void main() {
         vec3 lit = pow(clamp(c, 0.0, 1.0), vec3(2.2));
         c = pow(1.0 - (1.0 - lit) * exp(-lands * uLeakInk), vec3(1.0 / 2.2));
     }
+
+    if (uReddened >= 0) c = mix(c, vec3(0.784, 0.0, 0.0), 0.5 * falls(uReddened, uFrom + uTurn * at));
 
     c = dated(clamp(c, 0.0, 1.0), at);
 

@@ -125,6 +125,7 @@ export const ungraded = (look: Look): Look => ({
     ...look,
     ...PLAIN,
     swatches: [],
+    layers: [],
 });
 
 /** the strongest tint, and the most a region is lit or darkened */

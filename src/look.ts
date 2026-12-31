@@ -1,5 +1,7 @@
 // A look: every setting that turns the photo into the picture
 
+import { layerFrom, UNTOUCHED, type Layer, type OldSubject } from './layers.ts';
+
 export type GrainKind = 'film' | 'speckle' | 'dither';
 export type Format = '16mm' | '35mm' | '120';
 
@@ -15,7 +17,6 @@ export interface Swatch {
     range: number;
 }
 
-/** an ellipse on the photo */
 /** the colours slide apart, turn against each other, or each drift on their own */
 export type SplitKind = 'shift' | 'twist' | 'warp';
 
@@ -24,17 +25,6 @@ export type SplitKind = 'shift' | 'twist' | 'warp';
 export type PrismKind = 'repeat' | 'mirror' | 'swirl';
 
 export type FlareKind = 'ghosts' | 'streak' | 'star';
-
-export interface Oval {
-    /** its middle, as shares of the photo's width and height */
-    x: number;
-    y: number;
-    /** from its middle to its sides, as shares of the photo's long side */
-    w: number;
-    h: number;
-    /** degrees clockwise */
-    turn: number;
-}
 
 export interface Look {
     style: string;
@@ -88,12 +78,12 @@ export interface Look {
     /** the long exposure: how far the camera moved, and which way in degrees */
     streak: number;
     way: number;
-    /** the subject, which neither streaks nor splits */
-    still: Oval | null;
-    /** how softly the subject's edge fades */
-    feather: number;
+    /** lowest first; they go over everything above, and under the shutter's effects */
+    layers: readonly Layer[];
+    /** the layer whose mask neither streaks nor splits, by its id */
+    subject: number | null;
     /** only the subject streaks and splits, not what's around it */
-    invert: boolean;
+    subjectOnly: boolean;
     /** the colour split: how far apart, and which way red goes in degrees */
     splitKind: SplitKind;
     split: number;
@@ -217,9 +207,9 @@ export const START: Look = {
     blend: 50,
     streak: 0,
     way: 0,
-    still: null,
-    feather: 40,
-    invert: false,
+    layers: [],
+    subject: null,
+    subjectOnly: false,
     split: 0,
     splitKind: 'shift',
     splitWay: 0,
@@ -276,7 +266,9 @@ export const START: Look = {
 };
 
 /** what Temp and Tint do to red, green and blue; Tint leaves greys as bright as they were */
-export function balanceOf(look: Look): [number, number, number] {
+export function balanceOf(
+    look: Pick<Look, 'warmth' | 'tint'>,
+): [number, number, number] {
     const warm = look.warmth / 500;
     const pink = look.tint / 700;
     return [
@@ -287,7 +279,7 @@ export function balanceOf(look: Look): [number, number, number] {
 }
 
 /** a look kept from before, with a fresh start for any setting added since */
-export function mended(kept: Partial<Look>): Look {
+export function mended(kept: Partial<Look> & OldSubject): Look {
     const known = Object.entries(kept).filter(([key]) => key in START);
     const look = { ...START, ...(Object.fromEntries(known) as Partial<Look>) };
     // these were once on whenever they weren't 0
@@ -303,6 +295,17 @@ export function mended(kept: Partial<Look>): Look {
     if (!('halationOn' in kept)) {
         look.halationOn = !!(kept.halation || kept.mist);
         if (!look.halationOn) look.halation = START.halation;
+    }
+    look.layers = look.layers.map((layer) => ({
+        ...layer,
+        edits: { ...UNTOUCHED, ...layer.edits },
+    }));
+    // the subject was once an ellipse of its own
+    const drawn = layerFrom(kept);
+    if (drawn) {
+        look.layers = [drawn];
+        look.subject = drawn.id;
+        look.subjectOnly = !!kept.invert;
     }
     return look;
 }

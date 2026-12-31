@@ -54,9 +54,22 @@ function skinned(r: number, g: number, b: number, strong: number): number {
     );
 }
 
+/** the settings that do it, whether the whole photo's or a layer's */
+export type Lit = Pick<
+    Look,
+    | 'exposure'
+    | 'contrast'
+    | 'midtones'
+    | 'highlights'
+    | 'shadows'
+    | 'warmth'
+    | 'tint'
+    | 'saturation'
+>;
+
 /** lights an rgb colour, 0-1, in place; `range` is how bright its 1 is, and `relief` is what clarity adds there */
 export function lighting(
-    look: Look,
+    look: Lit,
     range: number,
 ): (rgb: number[], relief: number) => void {
     const gain = range * 2 ** (look.exposure / 50 / 2.2);

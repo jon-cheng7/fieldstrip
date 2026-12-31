@@ -594,18 +594,17 @@ body {
     white-space: nowrap;
 }
 
-/* the subject's ellipse, seen only when someone's about to use it */
+/* the mask in hand, seen only when someone's about to use it */
 .fs-marks {
     position: absolute;
     inset: 0;
-    overflow: hidden;
     opacity: 0;
     transition: opacity 0.15s;
     pointer-events: none;
 }
 
 .fs-stage:hover .fs-marks,
-#app:has(.fs-subject:hover, .fs-subject:focus-within) .fs-marks {
+#app:has(.fs-masker:hover, .fs-masker:focus-within, .fs-pop:hover) .fs-marks {
     opacity: 1;
 }
 
@@ -615,27 +614,66 @@ body {
     }
 }
 
-.fs-oval {
+#app.fs-quiet .fs-marks {
+    opacity: 0;
+}
+
+.fs-lines {
     position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2;
+}
+
+.fs-lines .fs-under {
+    stroke: rgb(0 0 0 / 0.6);
+    stroke-width: 5;
+}
+
+/* where it has faded, or starts to */
+.fs-lines .fs-dashed {
+    stroke-width: 1.5;
+    stroke-dasharray: 5 5;
+    filter: drop-shadow(0 0 1px #000);
+}
+
+.fs-cuts .fs-solid {
+    stroke: var(--fs-accent);
+}
+
+.fs-marks i {
+    position: absolute;
+    width: 16px;
+    height: 16px;
     translate: -50% -50%;
-    border: 2px solid #fff;
-    border-radius: 50%;
-    filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8));
+    border: 2px solid #14191c;
+    background: #fff;
 }
 
-/* where the feather ends */
-.fs-oval i {
-    position: absolute;
-    border: 1px dashed #fff;
+.fs-marks .fs-middle,
+.fs-marks .fs-others {
     border-radius: 50%;
 }
 
-.fs-oval b {
-    position: absolute;
-    inset: calc(50% - 5px);
-    border: 2px solid #fff;
-    border-radius: 50%;
+.fs-marks .fs-middle {
     background: var(--fs-accent);
+}
+
+/* a minus on the ones that subtract */
+.fs-marks .fs-cut {
+    background: linear-gradient(#14191c, #14191c) center / 8px 2px no-repeat
+        #fff;
+}
+
+/* those in other layers */
+.fs-marks .fs-far {
+    width: 12px;
+    height: 12px;
+    opacity: 0.6;
 }
 
 /* where the flare's light or the prism's clear spot is, on phones */
@@ -948,9 +986,9 @@ body {
 
 .fs-opener {
     position: absolute;
-    left: calc(50% - 64px);
+    left: calc(50% - 118px);
     bottom: 0;
-    width: 128px;
+    width: 122px;
     height: var(--fs-low);
     border: 0;
     background: none;
@@ -960,6 +998,23 @@ body {
 
 .fs-opener:focus-visible {
     outline-color: var(--fs-accent);
+}
+
+/* the film stack beside it */
+.fs-stack {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    width: 128px;
+    height: 144px;
+    image-rendering: pixelated;
+    filter: drop-shadow(0 0 3px rgb(0 0 0 / 0.55));
+    pointer-events: none;
+}
+
+.fs-opener.fs-unstack {
+    left: calc(50% + 8px);
+    width: 112px;
 }
 
 .fs-tags {
@@ -1294,6 +1349,18 @@ body {
     outline-color: currentColor;
 }
 
+/* the way across to the other of the two */
+.fs-other {
+    border-left: 2px solid
+        color-mix(in srgb, var(--fs-bar-text), transparent 70%);
+}
+
+.fs-other:first-child {
+    border-right: 2px solid
+        color-mix(in srgb, var(--fs-bar-text), transparent 70%);
+    border-left: 0;
+}
+
 /* sticks out into the photo's margin */
 .fs-grip {
     position: absolute;
@@ -1397,8 +1464,7 @@ body {
     margin: 0 4px 0 0;
 }
 
-.fs-title-row .fs-sub + .fs-btn,
-.fs-subject .fs-clear {
+.fs-title-row .fs-sub + .fs-btn {
     margin-left: auto;
 }
 
@@ -1990,6 +2056,249 @@ body {
     outline-offset: 0;
 }
 
+/* there's no layer to edit yet */
+.fs-none-yet {
+    opacity: 0.35;
+    filter: grayscale(1);
+}
+
+/* the mask in hand */
+
+.fs-masker .fs-tool-head {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.fs-inner .fs-masker h3 {
+    display: none;
+}
+
+.fs-masker .fs-gone {
+    display: none;
+}
+
+.fs-subject {
+    align-items: center;
+    gap: 6px;
+}
+
+.fs-subject .fs-whose {
+    flex: 1.4 1 0;
+    min-width: 0;
+}
+
+.fs-subject .fs-keys {
+    flex: 2 1 0;
+    padding: 0;
+}
+
+/* the layers' floating menu */
+
+.fs-pop {
+    grid-area: stage;
+    position: relative;
+    z-index: 1;
+    place-self: start;
+    width: 212px;
+    border: 2px solid var(--fs-ink);
+    background: var(--fs-pale);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.45);
+    transition: opacity 0.15s;
+    user-select: none;
+}
+
+/* while a mask is being put down under it */
+.fs-pop.fs-faint {
+    opacity: 0.15;
+}
+
+.fs-pop button {
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+
+.fs-pop-top {
+    display: flex;
+    height: 38px;
+    background: var(--fs-bar);
+    color: var(--fs-bar-text);
+}
+
+.fs-pop-hold {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    padding-left: 10px;
+    cursor: grab;
+    touch-action: none;
+}
+
+.fs-pop h3 {
+    font: 400 18.333px/1 var(--fs-pixel);
+}
+
+.fs-pop .fs-act {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 100%;
+    padding: 0;
+    font: 700 18px/1 var(--fs-text);
+}
+
+.fs-layers {
+    max-height: min(320px, 40dvh);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+}
+
+.fs-layer {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 44px;
+    border-bottom: 2px solid color-mix(in srgb, var(--fs-mid), transparent 40%);
+    background: var(--fs-pale);
+}
+
+.fs-layer:has([aria-pressed='true']) {
+    background: var(--fs-ink);
+    color: var(--fs-white);
+}
+
+.fs-lifted {
+    z-index: 1;
+    box-shadow: 0 3px 8px rgb(0 0 0 / 0.4);
+}
+
+.fs-pop .fs-layer-name {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 100%;
+    padding: 0 0 0 8px;
+    font: 700 12px/1.1 var(--fs-text);
+    text-align: left;
+    white-space: nowrap;
+}
+
+.fs-layer-name small {
+    display: block;
+    margin-top: 2px;
+    font: 500 10px/1 var(--fs-text);
+}
+
+.fs-unseen .fs-layer-name {
+    opacity: 0.45;
+}
+
+.fs-mask {
+    flex: none;
+    width: 28px;
+    height: 30px;
+    object-fit: contain;
+    image-rendering: pixelated;
+}
+
+/* the masks of the layer in hand, set in under it */
+
+.fs-pieces {
+    padding: 2px 0 4px 26px;
+    border-bottom: 2px solid color-mix(in srgb, var(--fs-mid), transparent 40%);
+}
+
+.fs-sorting .fs-pieces {
+    display: none;
+}
+
+.fs-piece-row,
+.fs-intos {
+    display: flex;
+    height: 28px;
+}
+
+.fs-pop .fs-sign {
+    flex: none;
+    width: 28px;
+    padding: 0;
+    font: 700 13px/1 var(--fs-text);
+}
+
+.fs-pop .fs-piece,
+.fs-pop .fs-into {
+    flex: 1;
+    min-width: 0;
+    padding: 0 6px;
+    font: 500 11px/1 var(--fs-text);
+    text-align: left;
+    white-space: nowrap;
+}
+
+.fs-pop .fs-piece[aria-pressed='true'] {
+    font-weight: 700;
+    text-decoration: underline 2px var(--fs-accent);
+    text-underline-offset: 3px;
+}
+
+.fs-pop .fs-into {
+    flex: none;
+    padding: 0 8px;
+}
+
+.fs-pop [aria-expanded='true'] {
+    background: var(--fs-ink);
+    color: var(--fs-white);
+}
+
+.fs-kinds {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.fs-pop .fs-kind {
+    height: 42px;
+    padding: 0;
+    font: 700 12px/1 var(--fs-text);
+    cursor: grab;
+    touch-action: none;
+}
+
+.fs-pieces .fs-kind {
+    height: 32px;
+    font: 500 11px/1 var(--fs-text);
+}
+
+.fs-pop .fs-plus {
+    width: 100%;
+    height: 42px;
+    font: 700 13px/1 var(--fs-text);
+}
+
+@media (hover: hover) {
+    .fs-pop .fs-kind:hover,
+    .fs-pop .fs-plus:hover {
+        background: color-mix(in srgb, var(--fs-ink), transparent 88%);
+    }
+}
+
+/* a new mask on its way to the photo */
+.fs-ghost {
+    position: fixed;
+    z-index: 9;
+    translate: -50% -50%;
+    padding: 6px 10px;
+    background: var(--fs-ink);
+    color: var(--fs-white);
+    font: 700 12px/1 var(--fs-text);
+    pointer-events: none;
+}
+
 /* only phones have it */
 .fs-tray {
     display: none;
@@ -2053,6 +2362,23 @@ body {
     /* what's cleared keeps its room, so nothing shifts */
     .fs-gone {
         visibility: hidden;
+    }
+
+    .fs-tray .fs-masker .fs-gone {
+        display: grid;
+    }
+
+    .fs-tray .fs-subject {
+        gap: 4px;
+    }
+
+    .fs-tray .fs-subject .fs-key {
+        height: 40px;
+    }
+
+    .fs-tray .fs-subject .fs-clear {
+        flex: none;
+        width: 36px;
     }
 
     /* the chosen tool: its name or its settings', then the one that's open. The sides are left clear, as a swipe there is the phone's own */
