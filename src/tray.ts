@@ -1383,7 +1383,7 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
     const back = button('', hears.back, 'fs-out');
     back.append(icon('fold', 2));
     back.setAttribute('aria-label', "Back to the camera's parts");
-    const line = el('div', 'fs-line', back, ...rows.map((row) => row.node));
+    const line = el('div', 'fs-upper', back, ...rows.map((row) => row.node));
     const node = el('div', 'fs-tray', controls, line);
     new ResizeObserver(() => rowOf(part).fade()).observe(node);
 

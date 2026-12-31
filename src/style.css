@@ -55,10 +55,9 @@ body {
     --fs-low: 80px;
     --fs-tall: clamp(190px, 32dvh, 280px);
     display: grid;
-    grid-template: calc(48px + var(--fs-top)) minmax(0, 1fr) / minmax(
-            0,
-            1fr
-        ) calc(312px * var(--fs-open));
+    grid-template:
+        calc(48px + var(--fs-top)) minmax(0, 1fr) / minmax(0, 1fr)
+        calc(312px * var(--fs-open));
     grid-template-areas: 'bar bar' 'stage panel';
     height: var(--fs-screen);
     padding: 0 var(--fs-right) var(--fs-bottom) var(--fs-left);
@@ -2332,8 +2331,8 @@ body {
         --fs-low: 0px;
         /* what the photo makes room for: both rows, and a slider over them. Anything taller goes over the photo */
         --fs-rest: calc(204px + var(--fs-bottom));
-        /* whatever floats over the photo's foot starts from here */
-        --fs-foot: max(var(--fs-rest), var(--fs-tray, 0px));
+        /* whatever floats over the photo's foot starts from the top of the tray */
+        --fs-foot: var(--fs-tray, var(--fs-rest));
         position: relative;
         grid-template:
             calc(48px + var(--fs-top)) minmax(0, 1fr)
@@ -2732,15 +2731,14 @@ body {
 
     /* one row of tools, whatever the menu */
 
-    .fs-line {
+    .fs-upper {
         display: flex;
         height: 60px;
         padding: 0 var(--fs-right) 0 var(--fs-left);
         border-top: 2px solid color-mix(in srgb, var(--fs-mid), transparent 40%);
     }
 
-    .fs-line:first-child,
-    .fs-controls[hidden] + .fs-line {
+    .fs-controls[hidden] + .fs-upper {
         border-top-color: transparent;
     }
 
