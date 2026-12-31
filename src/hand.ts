@@ -195,7 +195,7 @@ export function buildHand(
         sync: () => {
             // an undo can take away what was in hand
             if (!find(held)) {
-                held = layers().at(-1)?.id ?? null;
+                held = null;
                 nth = 0;
             }
             nth = Math.min(nth, Math.max(0, (layer()?.shapes.length ?? 1) - 1));

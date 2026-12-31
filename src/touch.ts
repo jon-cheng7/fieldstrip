@@ -11,6 +11,11 @@ export const phone = matchMedia(
     '(pointer: coarse) and (max-width: 760px), (pointer: coarse) and (max-height: 500px)',
 );
 
+/** opened from the home screen, with none of the browser round it */
+const installed = matchMedia(
+    '(display-mode: standalone), (display-mode: fullscreen)',
+);
+
 /** iPhones and iPads, which call themselves Macs */
 export const isApple = (): boolean =>
     /iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -24,6 +29,11 @@ export function fitScreen(app: HTMLElement): void {
     const seen = window.visualViewport;
     if (!seen) return;
     const fit = (): void => {
+        // nothing covers the page there, and the browser's own height keeps up by itself
+        if (installed.matches) {
+            app.style.removeProperty('--fs-screen');
+            return;
+        }
         // the keyboard takes room too, but only for a moment
         if (document.activeElement?.matches('.fs-rename')) return;
         const tall = Math.floor(
@@ -36,6 +46,7 @@ export function fitScreen(app: HTMLElement): void {
     seen.addEventListener('resize', fit);
     window.addEventListener('resize', fit);
     window.addEventListener('pageshow', fit);
+    installed.addEventListener('change', fit);
     // once the keyboard has gone
     window.addEventListener('focusout', () => setTimeout(fit, 300));
     fit();

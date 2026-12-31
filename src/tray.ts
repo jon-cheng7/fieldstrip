@@ -1,5 +1,5 @@
-// The menus on phones: a short tray with the camera's parts at the foot, one row of tools above them,
-// and the chosen tool's settings above that. Picking another tool swaps the settings where they are
+// The menus on phones, as two rows of icons: the camera and the layers at the foot, and above them the camera's
+// parts, or the tools of the one you pick. A tool's settings open above those, and press it again to shut them
 
 import { FLAT, isTipped, MOST_TIP, type Tip } from './bend.ts';
 import { BARE, type BorderInk, type BorderShape } from './border.ts';
@@ -46,6 +46,7 @@ import { cssOf, paintChip } from './swatches.ts';
 /** what it borrows from the desktop's menus while the page is narrow */
 export interface Lent {
     parts: HTMLElement;
+    tabs: HTMLElement;
     /** the styles and saved looks, and the films' credit */
     cards: HTMLElement;
     credit: HTMLElement;
@@ -75,13 +76,15 @@ export interface TrayHears {
     picture(): void;
     /** the mask's own settings are on show, or no longer are */
     masking(on: boolean): void;
+    /** back to the camera's parts */
+    back(): void;
 }
 
 export interface Tray {
     node: HTMLElement;
     /** takes what it borrows */
     fill(): void;
-    /** shows a part's tools, or the layers'; null once it's shut */
+    /** shows a part's tools, or the layers'; null for the parts themselves */
     open(part: MenuName | null): void;
     sync(look: Look): void;
     frame(frame: Frame): void;
@@ -108,6 +111,8 @@ interface Tool extends Bit {
     /** an effect comes on as it's picked */
     pick?(): void;
     held?(on: boolean): void;
+    /** tools that open from this one; pressing its name in the row goes back to it */
+    inside?: Tool[];
     /** the first of a group in the row */
     starts?: boolean;
 }
@@ -120,6 +125,44 @@ const same = (a: unknown, b: unknown): boolean =>
     JSON.stringify(a) === JSON.stringify(b);
 const title = (name: string): string => name[0]!.toUpperCase() + name.slice(1);
 const ratios = RATIOS.map((r): [(typeof RATIOS)[number], string] => [r, r]);
+
+/** what stands for each tool in its row */
+const PICTURES: Record<string, IconName> = {
+    Light: 'sun',
+    Colour: 'drop',
+    Effects: 'sparkle',
+    Long: 'streaks',
+    Split: 'split',
+    Flare: 'flare',
+    'Oil film': 'oil',
+    Prism: 'prism',
+    Diopter: 'halves',
+    Ribbed: 'ribs',
+    Leak: 'leak',
+    Vignette: 'vignette',
+    Crop: 'crop',
+    Level: 'horizon',
+    Turn: 'right',
+    Border: 'border',
+    Trichrome: 'three',
+    Finish: 'brush',
+    Photo: 'picture',
+    'Start over': 'again',
+    Grain: 'grain',
+    Halation: 'glow',
+    Date: 'date',
+    Mask: 'mask',
+    Exposure: 'plusminus',
+    Contrast: 'contrast',
+    Midtones: 'mids',
+    Highlights: 'highs',
+    Shadows: 'shadows',
+    Temp: 'temp',
+    Tint: 'tint',
+    Saturation: 'rings',
+    Clarity: 'clear',
+    Filter: 'filter',
+};
 
 /** colours no further apart than this, in any channel, are the same one */
 const NEAR = 24;
@@ -342,8 +385,6 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
         });
     }
 
-    const single = (name: string, key: Dial, low = 0): Tool =>
-        lookTool(name, [key], [dial(name, key, low)]);
     const first = (tool: Tool): Tool => ({ ...tool, starts: true });
 
     /** somewhere for a borrowed key to sit while its tool is on show */
@@ -431,14 +472,76 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
 
     // lens
 
-    const balanced = (name: string, key: Dial): Tool => {
-        const at = perch();
-        return lookTool(name, [key], [dial(name, key, -100)], null, {
-            beside: [at],
-            held: (on) => {
-                if (on) at.node.append(lent.balance);
+    /** a few sliders on show together; `below` goes under them */
+    function group(
+        name: string,
+        dials: [name: string, key: Dial, low: number][],
+        rest: Partial<Making> = {},
+        below: Bit[] = [],
+    ): Tool {
+        const bits = [
+            ...dials.map(([text, key, low]) =>
+                buildSlide(
+                    {
+                        name: text,
+                        low,
+                        top: 100,
+                        start: START[key],
+                        now: () => look[key],
+                        move: (value, done) => set({ [key]: value }, done),
+                    },
+                    true,
+                ),
+            ),
+            ...below,
+        ];
+        const inside = el('div', 'fs-group', ...bits.map((bit) => bit.node));
+        return lookTool(
+            name,
+            dials.map(([, key]) => key),
+            [
+                {
+                    name,
+                    node: inside,
+                    sync: () => bits.forEach((bit) => bit.sync()),
+                },
+            ],
+            null,
+            rest,
+        );
+    }
+
+    const balanceAt = perch();
+    const deeper = [coloursTool(), gradingTool()].map((tool) => ({
+        tool,
+        node: button(tool.name, () => hold(tool), 'fs-btn fs-key'),
+    }));
+    const deeperRow = el('div', 'fs-keys', ...deeper.map((d) => d.node));
+    const colour: Tool = {
+        ...group(
+            'Colour',
+            [
+                ['Temp', 'warmth', -100],
+                ['Tint', 'tint', -100],
+                ['Saturation', 'saturation', -100],
+            ],
+            {
+                beside: [balanceAt],
+                held: (on) => {
+                    if (on) balanceAt.node.append(lent.balance);
+                },
             },
-        });
+            [
+                {
+                    node: deeperRow,
+                    sync: () => {
+                        for (const { tool, node } of deeper)
+                            node.classList.toggle('fs-lit', tool.lit());
+                    },
+                },
+            ],
+        ),
+        inside: deeper.map(({ tool }) => tool),
     };
 
     // body
@@ -609,19 +712,19 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
         layers: layerTools(),
         filter: [styled],
         lens: [
-            first(single('Exposure', 'exposure', -100)),
-            single('Contrast', 'contrast', -100),
-            single('Midtones', 'midtones', -100),
-            single('Highlights', 'highlights', -100),
-            single('Shadows', 'shadows', -100),
-            first(balanced('Temp', 'warmth')),
-            balanced('Tint', 'tint'),
-            single('Saturation', 'saturation', -100),
-            coloursTool(),
-            gradingTool(),
-            first(single('Clarity', 'clarity', -100)),
-            single('Sharpen', 'sharpen'),
-            single('Dehaze', 'dehaze', -100),
+            group('Light', [
+                ['Exposure', 'exposure', -100],
+                ['Contrast', 'contrast', -100],
+                ['Midtones', 'midtones', -100],
+                ['Highlights', 'highlights', -100],
+                ['Shadows', 'shadows', -100],
+            ]),
+            colour,
+            group('Effects', [
+                ['Clarity', 'clarity', -100],
+                ['Sharpen', 'sharpen', 0],
+                ['Dehaze', 'dehaze', -100],
+            ]),
         ],
         shutter: [
             moverTool('Long', 'streak', ['way'], [], angle('way')),
@@ -1217,17 +1320,8 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
 
     // the row
 
-    const chosen: Record<MenuName, Tool> = {
-        // straight to the edits, as the mask is already on the photo
-        layers: TOOLS.layers[1]!,
-        filter: styled,
-        lens: TOOLS.lens[0]!,
-        shutter: TOOLS.shutter[0]!,
-        body: crop,
-        film: TOOLS.film[0]!,
-    };
     let part: MenuName = 'filter';
-    /** the tool on show; null while the tray is shut */
+    /** the tool on show, if one is */
     let shown: Tool | null = null;
 
     const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1237,6 +1331,7 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
             node: button(
                 tool.name,
                 () => {
+                    if (shown === tool) return hold(null);
                     tool.pick?.();
                     hold(tool);
                 },
@@ -1246,9 +1341,13 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
         const node = el('div', 'fs-shelf');
         node.setAttribute('role', 'group');
         node.setAttribute('aria-label', `${title(name)} tools`);
-        node.hidden = name !== part;
+        node.hidden = true;
         // the styles are the filter's tools
-        if (name !== 'filter') node.append(...keys.map((key) => key.node));
+        if (name !== 'filter')
+            for (const { tool, node: key } of keys) {
+                key.prepend(icon(PICTURES[tool.name]!, 2));
+                node.append(key);
+            }
         /** fades at whichever end there's more */
         const fade = (): void => {
             const end = node.scrollWidth - node.clientWidth;
@@ -1281,19 +1380,22 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
     });
 
     const controls = el('div', 'fs-controls');
-    const node = el('div', 'fs-tray', controls, ...rows.map((row) => row.node));
+    const back = button('', hears.back, 'fs-out');
+    back.append(icon('fold', 2));
+    back.setAttribute('aria-label', "Back to the camera's parts");
+    const line = el('div', 'fs-line', back, ...rows.map((row) => row.node));
+    const node = el('div', 'fs-tray', controls, line);
     new ResizeObserver(() => rowOf(part).fade()).observe(node);
 
-    function hold(tool: Tool): void {
-        chosen[part] = tool;
+    function hold(tool: Tool | null): void {
         if (shown !== tool) {
             shown?.held?.(false);
             shown = tool;
-            controls.replaceChildren(tool.node);
-            tool.held?.(true);
+            controls.replaceChildren(...(tool ? [tool.node] : []));
+            tool?.held?.(true);
         }
         sync();
-        centre(true);
+        if (tool) centre(true);
     }
 
     function sync(): void {
@@ -1303,9 +1405,19 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
             bit.inert = none;
             bit.classList.toggle('fs-none-yet', none);
         }
+        // the original has no strength to turn
+        controls.hidden =
+            !shown || (shown === styled && styleOf(look.style) === ORIGINAL);
         for (const { tool, node } of rowOf(part).keys) {
-            press(node, tool === shown);
-            node.classList.toggle('fs-lit', tool.lit());
+            const all = [tool, ...(tool.inside ?? [])];
+            press(
+                node,
+                all.some((t) => t === shown),
+            );
+            node.classList.toggle(
+                'fs-lit',
+                all.some((t) => t.lit()),
+            );
         }
         shown?.sync();
     }
@@ -1313,19 +1425,21 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
     return {
         node,
         fill: () => {
-            node.append(lent.parts);
+            line.append(lent.parts);
+            node.append(lent.tabs);
             rowOf('filter').node.append(lent.cards, lent.credit);
             rowOf('lens').node.prepend(lent.auto);
             slotsAt.append(lent.slots);
         },
         open: (next) => {
-            shown?.held?.(false);
-            shown = null;
-            // it keeps its last tool while it slides away
+            lent.parts.hidden = !!next;
+            back.hidden = !next || next === 'layers';
+            for (const row of rows) row.node.hidden = row.name !== next;
+            hold(null);
             if (!next) return;
             part = next;
-            for (const row of rows) row.node.hidden = row.name !== part;
-            hold(chosen[part]);
+            // the styles are all it has, so their settings are always out
+            hold(next === 'filter' ? styled : null);
             centre(false);
         },
         sync: (next) => {

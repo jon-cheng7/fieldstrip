@@ -323,6 +323,7 @@ const slots = buildSlots({
 });
 const panel = buildPanel(
     camera.icons,
+    camera.tabs,
     strip.node,
     (part, done) => {
         land();

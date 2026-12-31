@@ -1,6 +1,6 @@
 // The camera, at the foot of the photo. It comes apart when you point at it, and each part opens a menu; it folds
-// up whenever you turn to something else, and the menu stays. On phones it turns into the tray instead.
-// The film stack beside it opens the layers
+// up whenever you turn to something else, and the menu stays. The film stack beside it opens the layers.
+// Phones go without it, and have its parts and the two of them as rows of icons in the tray
 
 import { button, el, pen } from './dom.ts';
 import { FINISHES, type FinishName } from './finish.ts';
@@ -20,10 +20,6 @@ import { narrow } from './touch.ts';
 /** css pixels to each of the camera's own */
 const CHUNK = 2;
 const OPENING = 550;
-/** on phones it comes apart and then becomes the menu, each in this long */
-const STAGE = 420;
-/** how much bigger the menu's icons start, to match the camera's parts */
-const GROWN = 2;
 /** how long the pointer rests on the folded camera, or is gone from the open one, before it moves, in ms */
 const RESTS = 60;
 const LEAVES = 200;
@@ -39,8 +35,8 @@ const TURN = { yaw: 1.05, tilt: 0.16 };
 const PILE = { width: 64, height: 72 };
 /** how far each of its sheets rises when they fan out */
 const FANNED = [0, 0.75, 1.5];
-/** how far each sinks to make way for the other, in css pixels */
-const SINKS = { camera: 80, stack: 100 };
+/** how far it sinks to make way for the camera, in css pixels */
+const SINKS = 100;
 
 const LABELS: [PartName, string][] = [
     ['filter', 'Filter'],
@@ -52,8 +48,10 @@ const LABELS: [PartName, string][] = [
 
 export interface Camera {
     node: HTMLElement;
-    /** the parts again, small, for the top of the menu, or the foot of the tray */
+    /** the parts again, small, for the top of the menu, or the tray's row of them */
     icons: HTMLElement;
+    /** the camera and the layers, for the foot of the tray */
+    tabs: HTMLElement;
     close(): void;
     /** holds its menu this far open, 0-1, until it's let go */
     pull(openness: number): void;
@@ -103,7 +101,8 @@ export function buildCamera(
         picture.width = ICON.width;
         picture.height = ICON.height;
         // swaps the menu and leaves the camera folded
-        const key = button('', () => pick(part), 'fs-part');
+        const act = (): void => (narrow.matches ? hold : pick)(part);
+        const key = button('', act, 'fs-part');
         key.append(picture, text);
         return { part, node: key, picture, ctx: pen(picture) };
     });
@@ -130,6 +129,18 @@ export function buildCamera(
     );
     iconRow.setAttribute('role', 'group');
     iconRow.setAttribute('aria-label', 'Parts of the camera');
+    const cameraTab = cell('Camera', () => {
+        if (!open) return;
+        // back from the layers to where you were, and then to the parts
+        if (held === 'layers' && inPart) pick(part);
+        else close();
+    });
+    const layersTab = cell('Layers', () => {
+        if (open && held === 'layers') return onPop();
+        inPart = open;
+        hold('layers');
+    });
+    const tabs = el('nav', 'fs-tabs', cameraTab.node, layersTab.node);
     const node = el(
         'section',
         'fs-dock',
@@ -155,6 +166,8 @@ export function buildCamera(
     let held: MenuName = 'filter';
     /** the camera's part that was last in hand */
     let part: PartName = 'filter';
+    /** on phones, a part was in hand when you went to the layers */
+    let inPart = false;
     /** 0-1, even over time; easing comes after */
     let opened = 0;
     /** a hand is on the menu's grip */
@@ -183,24 +196,16 @@ export function buildCamera(
         const gone = Math.max(0, Math.min(50, now - last));
         last = now;
         const before = opened;
-        const phone = narrow.matches;
-        const layers = held === 'layers';
-        const ready = !phone || (layers ? fan : apart) === 1;
-        const goal = pulled ? opened : open && ready ? 1 : 0;
-        const stride = calm.matches ? 1 : gone / (phone ? STAGE : OPENING);
+        const goal = pulled ? opened : open ? 1 : 0;
+        // phones have nothing to wait for
+        const stride = calm.matches || narrow.matches ? 1 : gone / OPENING;
         opened = clamp(goal, opened - stride, opened + stride);
-        const out = open || opened > 0;
-        const spread = (phone ? out && !layers : minded) ? 1 : 0;
+        const spread = minded ? 1 : 0;
         const beforeApart = apart;
         apart = clamp(spread, apart - stride, apart + stride);
-        const fans = (phone ? out : open) && layers ? 1 : 0;
-        const beforeFan = fan;
+        const fans = open && held === 'layers' ? 1 : 0;
         fan = clamp(fans, fan - stride, fan + stride);
-        let moving =
-            opened !== goal ||
-            apart !== spread ||
-            fan !== fans ||
-            (phone && !pulled && open !== opened > 0);
+        let moving = opened !== goal || apart !== spread || fan !== fans;
 
         const settle = calm.matches ? 1 : 1 - Math.exp(-gone / 70);
         const near = (from: number, to: number): number => {
@@ -221,63 +226,16 @@ export function buildCamera(
             onMove(ease(opened));
             if (opened === 1 && slipped) mindSoon(false, LINGERS);
         }
-        if (apart !== beforeApart)
-            node.style.setProperty('--fs-apart', ease(apart).toFixed(4));
-        if (opened !== before || apart !== beforeApart || fan !== beforeFan)
-            land();
+        if (apart !== beforeApart) {
+            const gone = ease(apart);
+            node.style.setProperty('--fs-apart', gone.toFixed(4));
+            stack.style.transform = gone ? `translateY(${gone * SINKS}px)` : '';
+        }
         draw();
         if (moving) due = requestAnimationFrame(frame);
     }
 
-    /** on phones, the camera's parts shrink into the tray's icons as it rises */
-    function land(): void {
-        const phone = narrow.matches;
-        const up = phone ? ease(opened) : 1;
-        // the icons take over from the camera as they set off
-        const swap = phone ? clamp(up * 6, 0, 1) : 0;
-        node.style.opacity = swap ? String(1 - swap) : '';
-        const out = phone && (open || opened > 0);
-        opener.inert = minded || out;
-        stackKey.inert = minded || out;
-        // each sinks out of the other's way
-        const sunk = phone ? ease(fan) * SINKS.camera : 0;
-        canvas.style.transform = sunk ? `translateY(${sunk}px)` : '';
-        const gone = ease(apart);
-        stack.style.transform = gone
-            ? `translateY(${gone * SINKS.stack}px)`
-            : '';
-        const flying = up > 0 && up < 1 && held !== 'layers';
-        iconRow.classList.toggle('fs-flying', flying);
-        iconRow.style.setProperty('--fs-up', flying ? up.toFixed(3) : '1');
-        const tall = iconRow.offsetHeight;
-        /** how much of the tray is still to come */
-        const below =
-            (1 - up) *
-            (iconRow.closest<HTMLElement>('.fs-panel')?.offsetHeight ?? 0);
-        for (const { part, node: key, picture } of icons) {
-            const pin = drawn?.pins.get(part);
-            if (!flying || !pin) {
-                picture.style.transform = '';
-                picture.style.opacity = '';
-                continue;
-            }
-            const x =
-                node.offsetLeft +
-                pin[0] * CHUNK -
-                key.offsetLeft -
-                key.offsetWidth / 2;
-            // both from the foot of the screen, up
-            const home = tall - picture.offsetTop - picture.offsetHeight / 2;
-            const away = mix(canvas.offsetHeight / 2, home, up);
-            const y = home - away - below;
-            const size = mix(GROWN, 1, up);
-            picture.style.transform = `translate(${x * (1 - up)}px, ${y}px) scale(${size})`;
-            picture.style.opacity = String(swap);
-        }
-    }
-
     function draw(): void {
-        if (node.style.opacity === '0') return;
         const width = Math.floor(canvas.clientWidth / CHUNK);
         const height = Math.floor(canvas.clientHeight / CHUNK);
         if (!width || !height) return;
@@ -290,9 +248,9 @@ export function buildCamera(
             wide: opener.offsetWidth / CHUNK,
             high: opener.offsetHeight / CHUNK,
         };
-        // room for the labels above it, which phones do without
-        const head = narrow.matches ? 8 : 26;
-        const foot = narrow.matches ? 8 : 6;
+        // room for the labels above it
+        const head = 26;
+        const foot = 6;
         drawn = drawCamera(
             width,
             height,
@@ -390,11 +348,17 @@ export function buildCamera(
                 0,
             );
         const whole = { ...pose, yaw: 0.6, tilt: 0.3, wide: 42, high: 36 };
-        toCamera.ctx.putImageData(
-            drawCamera(width, height, whole, level, null, bands, finish).image,
-            0,
-            0,
-        );
+        const shut = drawCamera(
+            width,
+            height,
+            whole,
+            level,
+            null,
+            bands,
+            finish,
+        ).image;
+        for (const { ctx: small } of [toCamera, cameraTab])
+            small.putImageData(shut, 0, 0);
     }
 
     function drawPiles(): void {
@@ -420,7 +384,7 @@ export function buildCamera(
             undefined,
             STACK,
         ).image;
-        for (const { ctx: small } of [toLayers, popKey])
+        for (const { ctx: small } of [toLayers, popKey, layersTab])
             small.putImageData(piled, 0, 0);
     }
 
@@ -428,11 +392,6 @@ export function buildCamera(
     function pick(next: MenuName): void {
         held = next;
         if (next !== 'layers') part = next;
-        // behind the tray, the two trade places at once
-        if (narrow.matches && opened > 0) {
-            fan = next === 'layers' ? 1 : 0;
-            apart = 1 - fan;
-        }
         show();
         onHold(next);
         wake();
@@ -458,17 +417,18 @@ export function buildCamera(
             return;
         }
         clearTimeout(waiting);
-        open = minded = false;
+        const from = held === 'layers' ? stackKey : opener;
+        open = minded = inPart = false;
         show();
         onHold(null);
-        (held === 'layers' ? stackKey : opener).focus({ preventScroll: true });
+        const key = icons.find((i) => i.part === held)?.node ?? cameraTab.node;
+        (narrow.matches ? key : from).focus({ preventScroll: true });
         wake();
     }
 
     /** comes apart for you, or folds away and leaves its menu */
     function mind(on: boolean): void {
         clearTimeout(waiting);
-        // on phones it only comes apart on its way to being the menu
         if (minded === on || (on && narrow.matches)) return;
         minded = on;
         show();
@@ -482,12 +442,19 @@ export function buildCamera(
 
     function show(): void {
         node.classList.toggle('fs-open', minded);
-        land();
+        opener.inert = stackKey.inert = minded;
         opener.setAttribute('aria-expanded', String(minded));
         tagRow.inert = !minded;
         const layers = held === 'layers';
-        for (const { node: key } of [...icons, toLayers]) key.hidden = layers;
-        for (const { node: key } of [toCamera, popKey]) key.hidden = !layers;
+        // the tabs do for the ways across on phones
+        const tabbed = narrow.matches;
+        for (const { node: key } of icons) key.hidden = layers && !tabbed;
+        toLayers.node.hidden = layers || tabbed;
+        for (const { node: key } of [toCamera, popKey])
+            key.hidden = !layers || tabbed;
+        const inLayers = open && layers;
+        cameraTab.node.setAttribute('aria-pressed', String(!inLayers));
+        layersTab.node.setAttribute('aria-pressed', String(inLayers));
         for (const tag of [...tags, ...icons])
             tag.node.setAttribute(
                 'aria-pressed',
@@ -595,12 +562,12 @@ export function buildCamera(
     return {
         node,
         icons: iconRow,
+        tabs,
         close,
         pull: (openness) => {
             pulled = true;
             opened = uneased(openness);
             onMove(openness);
-            if (narrow.matches) land();
             wake();
         },
         letGo: (shut) => {

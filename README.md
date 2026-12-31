@@ -89,16 +89,19 @@ The controls live in a 3D camera that floats over the foot of the photo. Rest th
 
 Move off it, or turn to something else, and it folds up again but leaves the menu out. Pull the grip on the menu's edge, click it, or press Escape to put the menu away too.
 
-On phones the camera comes apart and turns into a short tray under the photo. The camera's parts sit at the foot of it, with one row of tools above them, which you swipe along, and the chosen tool's settings above that:
+Phones have two rows of icons under the photo instead. **Camera** and **Layers** are at the foot. The row above has the camera's parts, or once you pick one, its tools, which you swipe along:
 
-- **Pick a tool** and its settings appear where the last one's were. Picking an effect switches it on, and a small mark stays over any tool that's doing something. Tools with more than one setting list them by name
+- **Pick a tool** and its settings open above the row. Press it again to shut them. Picking an effect switches it on, and a small mark stays over any tool that's doing something. Tools with more than one setting list them by name
 - **Drag anywhere along a slider** to move it. A tap changes nothing, and two taps put it back
 - **×** clears that tool, or switches the effect off
+- **Light, Colour and Effects**, in the Lens menu, each open all their sliders at once. **Colours** and **Grading** open from Colour; press Colour again to go back
 - **Colours** starts with the main colours it finds in the photo. None of them counts as an edit until you change it
 - **Flare and Prism:** drag on the photo to move the light or the clear spot
 - **Vertical and Horizontal**, under Level, put the perspective right. Dragging on the photo does too
 
-The photo stays put, and a taller tool such as Grading slides up over its foot. Pull the tab down, or tap it, and the tray folds back into the camera. **Auto** comes first in the Lens row there, and the tone chart is left out.
+The arrow, or **Camera**, goes back to the parts. The photo stays put, and a taller tool such as Grading goes over its foot. **Auto** comes first in the Lens row there, and the tone chart is left out.
+
+Added to the home screen, it opens without the browser round it and fills the screen, clear of the status bar, the notch and the home bar.
 
 Grain and Halation, in the Film menu, are grey until you tick them. Halation has a glow pad: a lamp in the dark. Drag round it for the glow's colour, and in or out for its size.
 
@@ -121,7 +124,7 @@ The last three bring their border with them, and take it away again. While the F
 The parts are also icons along the top of the menu, for swapping between menus without opening the camera. Press a slider's number, or double-click the slider, to put it back.
 
 - **Filter:** your photo in every style, and the style's shift and strength. **Save look** keeps all your settings as a card of your own, but not the framing, the layers or the subject. Double-click it to change its name, or by touch, tap it again once you're wearing it
-- **Lens:** every tweak to the photo: exposure, contrast, midtones, highlights, shadows, clarity, sharpen, dehaze, temp, tint and saturation. Tint takes a green cast off indoor light, or a pink one. Sharpen works on the finest detail at the size you're looking at, so click the photo for true size to judge a full-size export. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are below
+- **Lens:** every tweak to the photo, in three groups. **Light** has exposure, contrast, midtones, highlights and shadows; **Colour** has temp, tint and saturation, with colour grading and selective colour; **Effects** has clarity, sharpen and dehaze. Tint takes a green cast off indoor light, or a pink one. Sharpen works on the finest detail at the size you're looking at, so click the photo for true size to judge a full-size export. Clarity brings out shapes and texture without changing the photo's overall light; turned down, it softens them. Dehaze clears mist from far-off things, or adds it. Colour grading and selective colour are explained below
 - **Shutter:** effects: long exposure, colour split, lens flare, oil film, prism, diopter, ribbed glass, light leaks and vignette, as below. They always come after the style and everything in Lens
 - **Film:** grain, and halation: the glow film gives bright lights
 - **Body:** crop, level, perspective, turn and flip, border, the photo's details, the finish, and starting over
@@ -192,9 +195,9 @@ In the floating menu:
     - **Linear** fades from one line to another, for skies
     - **Radial** is an ellipse with a soft edge
     - **Alpha** uses a picture: white is in and black is out, or if it has see-through parts, those are out. It starts as the photo's own light, so bright things are in
-- Press a layer to pick it up, or its dot on the photo. Drag it up or down to reorder it (by touch, hold it first; Alt and the arrow keys do the same), press the eye to hide it, or **×** to delete it
-- The layer in hand lists its masks under it. **Add** and **Subtract** there put another in, and pressing a mask's **+** or **−** swaps which it does
-- Drag the menu by its top. On phones, **Layers** at the foot of the tray puts it away and brings it back
+- Press a layer to pick it up, or its dot on the photo. Drag it up or down to reorder it (by touch, hold it first; Alt and the arrow keys do the same), or press the eye to hide it
+- The layer in hand lists its masks under it, and the arrow folds them away. **Add** and **Subtract** there put another in, and pressing a mask's **+** or **−** swaps which it does. **×** deletes a mask, and the last one takes its layer with it
+- Drag the menu by its top. On phones, **Layers** at the foot puts it away and brings it back
 
 **Mask** has the feather of the mask in hand, and **Invert** for the whole layer. On the photo, drag the dot in the middle to move a mask, and the squares to size it; a radial's side square turns it too. A layer that does nothing yet shows in red, and so does any layer while its mask's settings are in use.
 

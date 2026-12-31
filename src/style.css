@@ -46,15 +46,22 @@ body {
 #app {
     --fs-open: 0;
     --fs-screen: 100dvh;
+    /* the phone's own edges: its status bar, home bar and notch, where the page runs under them */
+    --fs-top: env(safe-area-inset-top, 0px);
+    --fs-right: env(safe-area-inset-right, 0px);
+    --fs-bottom: env(safe-area-inset-bottom, 0px);
+    --fs-left: env(safe-area-inset-left, 0px);
     /* the folded camera's height */
     --fs-low: 80px;
     --fs-tall: clamp(190px, 32dvh, 280px);
     display: grid;
-    grid-template: 48px minmax(0, 1fr) / minmax(0, 1fr) calc(
-            312px * var(--fs-open)
-        );
+    grid-template: calc(48px + var(--fs-top)) minmax(0, 1fr) / minmax(
+            0,
+            1fr
+        ) calc(312px * var(--fs-open));
     grid-template-areas: 'bar bar' 'stage panel';
     height: var(--fs-screen);
+    padding: 0 var(--fs-right) var(--fs-bottom) var(--fs-left);
     /* not hidden, which still lets a focused slider drag the page sideways */
     overflow: clip;
 }
@@ -133,7 +140,9 @@ body {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 0 8px 0 14px;
+    margin: 0 calc(-1 * var(--fs-right)) 0 calc(-1 * var(--fs-left));
+    padding: var(--fs-top) calc(8px + var(--fs-right)) 0
+        calc(14px + var(--fs-left));
     background: var(--fs-bar);
     color: var(--fs-bar-text);
 }
@@ -2251,7 +2260,15 @@ body {
     padding: 0 8px;
 }
 
-.fs-pop [aria-expanded='true'] {
+.fs-pop .fs-fold svg {
+    rotate: -90deg;
+}
+
+.fs-pop .fs-fold[aria-expanded='true'] svg {
+    rotate: none;
+}
+
+.fs-pop [aria-expanded='true']:not(.fs-fold) {
     background: var(--fs-ink);
     color: var(--fs-white);
 }
@@ -2304,55 +2321,48 @@ body {
     display: none;
 }
 
-/* phones: the photo on top, a short tray under it */
+/* phones: the photo on top, two rows of icons under it, and a tool's settings between them */
 
 @media (max-width: 760px) {
+    body {
+        background: var(--fs-bar);
+    }
+
     #app {
-        --fs-low: 68px;
-        --fs-tall: 168px;
-        /* what the photo makes room for: the tray at its usual height. A taller one slides up over the photo */
-        --fs-rest: 210px;
+        --fs-low: 0px;
+        /* what the photo makes room for: both rows, and a slider over them. Anything taller goes over the photo */
+        --fs-rest: calc(204px + var(--fs-bottom));
         /* whatever floats over the photo's foot starts from here */
-        --fs-clear: calc(
-            var(--fs-low) * (1 - var(--fs-open)) + var(--fs-over, 0px) *
-                var(--fs-open)
-        );
+        --fs-foot: max(var(--fs-rest), var(--fs-tray, 0px));
+        position: relative;
         grid-template:
-            48px minmax(0, 1fr)
-            calc(var(--fs-rest) * var(--fs-open)) / minmax(0, 1fr);
+            calc(48px + var(--fs-top)) minmax(0, 1fr)
+            var(--fs-rest) / minmax(0, 1fr);
         grid-template-areas: 'bar' 'stage' 'panel';
+        padding: 0;
+        background: var(--fs-stage);
     }
 
+    .fs-bar {
+        margin: 0;
+    }
+
+    /* held by its foot: Safari leaves its top where it was when the grid does it */
     .fs-panel {
+        position: absolute;
         z-index: 2;
-        align-self: end;
-        translate: 0 calc((1 - var(--fs-open)) * 100%);
+        inset: auto 0 0;
+        grid-area: auto;
     }
 
+    .fs-dock,
     .fs-inner,
-    .fs-tags {
+    .fs-grip {
         display: none;
     }
 
-    /* it pulls down; off to the side, clear of the camera */
-    .fs-grip {
-        top: auto;
-        right: 16px;
-        bottom: 100%;
-        width: 72px;
-        height: 18px;
-        translate: none;
-        border: 2px solid var(--fs-ink);
-        border-bottom: 0;
-        background:
-            repeating-linear-gradient(
-                    90deg,
-                    var(--fs-ink) 0 2px,
-                    transparent 2px 6px
-                )
-                center / 38px 6px no-repeat,
-            var(--fs-pale);
-        cursor: ns-resize;
+    .fs-idle .fs-tray {
+        opacity: 0.5;
     }
 
     .fs-tray {
@@ -2386,7 +2396,9 @@ body {
     .fs-controls {
         min-height: 92px;
         /* only the calendar on a small phone needs it */
-        max-height: calc(var(--fs-screen) - 166px);
+        max-height: calc(
+            var(--fs-screen) - 166px - var(--fs-top) - var(--fs-bottom)
+        );
         padding: 6px 16px 4px;
         overflow: hidden auto;
         overscroll-behavior: none;
@@ -2623,6 +2635,27 @@ body {
         width: calc((100% - 18px) * (var(--fs-to) - var(--fs-from)));
     }
 
+    /* a few sliders together */
+
+    .fs-group {
+        padding-bottom: 4px;
+    }
+
+    .fs-group .fs-named {
+        height: 34px;
+    }
+
+    .fs-group .fs-keys {
+        gap: 6px;
+        height: 44px;
+        padding: 2px 0;
+    }
+
+    .fs-group .fs-key {
+        position: relative;
+        height: 40px;
+    }
+
     /* what some tools have besides */
 
     .fs-tool-head .fs-chips {
@@ -2699,14 +2732,42 @@ body {
 
     /* one row of tools, whatever the menu */
 
+    .fs-line {
+        display: flex;
+        height: 60px;
+        padding: 0 var(--fs-right) 0 var(--fs-left);
+        border-top: 2px solid color-mix(in srgb, var(--fs-mid), transparent 40%);
+    }
+
+    .fs-line:first-child,
+    .fs-controls[hidden] + .fs-line {
+        border-top-color: transparent;
+    }
+
+    .fs-out {
+        flex: none;
+        width: 44px;
+        padding: 0;
+        border: 0;
+        border-right: 2px solid
+            color-mix(in srgb, var(--fs-mid), transparent 40%);
+        background: none;
+        color: inherit;
+        cursor: pointer;
+    }
+
+    .fs-out svg {
+        rotate: 90deg;
+    }
+
     .fs-shelf {
         position: relative;
         display: flex;
+        flex: 1;
         align-items: center;
-        height: 60px;
-        padding: 0 10px;
+        min-width: 0;
+        padding: 0 6px;
         overflow: auto hidden;
-        border-top: 2px solid color-mix(in srgb, var(--fs-mid), transparent 40%);
         overscroll-behavior: none;
         scrollbar-width: none;
     }
@@ -2735,13 +2796,18 @@ body {
 
     .fs-pick {
         position: relative;
+        display: grid;
         flex: none;
-        height: 44px;
-        padding: 0 10px;
+        align-content: center;
+        justify-items: center;
+        gap: 6px;
+        min-width: 58px;
+        height: 54px;
+        padding: 4px 7px 0;
         border: 0;
         background: none;
         color: inherit;
-        font: 500 12px/1 var(--fs-text);
+        font: 500 11px/1 var(--fs-text);
         white-space: nowrap;
         cursor: pointer;
     }
@@ -2753,10 +2819,11 @@ body {
     }
 
     /* it's doing something to the photo */
-    .fs-pick.fs-lit::before {
+    .fs-pick.fs-lit::before,
+    .fs-group .fs-key.fs-lit::before {
         content: '';
         position: absolute;
-        top: 5px;
+        top: 3px;
         left: calc(50% - 3px);
         width: 6px;
         height: 4px;
@@ -2770,16 +2837,32 @@ body {
     .fs-starts:not([aria-pressed='true'])::after {
         content: '';
         position: absolute;
-        top: 10px;
+        top: 13px;
         left: -9px;
         width: 2px;
-        height: 24px;
+        height: 28px;
         background: var(--fs-mid);
     }
 
     .fs-shelf .fs-auto {
+        display: grid;
         flex: none;
-        height: 38px;
+        align-content: center;
+        justify-items: center;
+        gap: 6px;
+        min-width: 58px;
+        height: 54px;
+        padding: 4px 7px 0 !important;
+        border: 0;
+        background: none;
+        box-shadow: none;
+        font: 500 11px/1 var(--fs-text);
+    }
+
+    .fs-shelf .fs-auto i {
+        width: 22px;
+        height: 22px;
+        background: radial-gradient(var(--fs-accent) 4px, transparent 4.5px);
     }
 
     .fs-shelf .fs-cards {
@@ -2825,51 +2908,62 @@ body {
         padding: 0 0 0 14px;
     }
 
-    /* the camera's parts, where the camera was */
+    /* the camera's parts */
 
     .fs-parts {
-        position: relative;
-        height: 58px;
+        flex: 1;
+        padding: 0 4px;
+        background: none;
     }
 
     .fs-part {
-        gap: 3px;
-        padding: 5px 0 6px;
-        color: color-mix(
-            in srgb,
-            var(--fs-bar-text) calc(var(--fs-up, 1) * 200% - 100%),
-            transparent
-        );
+        align-content: center;
+        gap: 4px;
+        padding: 0;
     }
 
-    .fs-part[aria-pressed='true'] {
-        color: var(--fs-on-accent);
+    .fs-parts .fs-part {
+        color: inherit;
     }
 
     .fs-part canvas {
-        position: relative;
-        z-index: 1;
         width: 37px;
         height: 32px;
+    }
+
+    /* the camera and the layers, clear of the phone's own bar */
+
+    .fs-tabs {
+        display: flex;
+        height: calc(52px + var(--fs-bottom));
+        padding: 0 var(--fs-right) var(--fs-bottom) var(--fs-left);
+        background: var(--fs-bar);
+    }
+
+    .fs-tabs .fs-part {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
     }
 
     /* over the photo's foot, clear of the tray */
 
     .fs-note {
-        bottom: calc(var(--fs-clear) + 56px);
+        bottom: calc(var(--fs-foot) + 56px);
         width: max-content;
         background: var(--fs-ink);
         color: var(--fs-white);
     }
 
     .fs-offer {
-        margin-bottom: calc(var(--fs-clear) + 56px);
+        margin-bottom: calc(var(--fs-foot) - var(--fs-rest) + 56px);
     }
 
     /* each key on its own, in the corner */
     .fs-rail {
         top: auto;
-        bottom: calc(var(--fs-over, 0px) * var(--fs-open) + 8px);
+        bottom: calc(var(--fs-foot) + 8px);
         left: 8px;
         display: flex;
         gap: 6px;
@@ -2909,15 +3003,17 @@ body {
         margin-right: 4px;
     }
 
+    /* it runs on under the tray, but the photo keeps clear */
     .fs-stage {
-        padding: 10px;
+        grid-row: stage-start / panel-end;
+        padding: 10px 10px calc(var(--fs-rest) + 10px);
     }
 
     .fs-bar {
         /* what drops from it goes over a tall menu */
         z-index: 3;
         gap: 3px;
-        padding: 0 6px;
+        padding-inline: calc(6px + var(--fs-left)) calc(6px + var(--fs-right));
     }
 
     .fs-file {
@@ -3105,5 +3201,12 @@ body {
 @media (max-width: 340px) and (pointer: coarse) {
     .fs-bar .fs-btn {
         min-width: 40px;
+    }
+}
+
+/* too short for both: the settings go over the photo */
+@media (max-width: 760px) and (max-height: 480px) {
+    #app {
+        --fs-rest: calc(112px + var(--fs-bottom));
     }
 }

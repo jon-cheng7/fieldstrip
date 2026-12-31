@@ -1,5 +1,5 @@
-// The layers' floating menu, over the photo: a list to pick from, hide, reorder and delete, with the masks of the
-// one in hand under it. Drag the menu by its top, and a layer by its name
+// The layers' floating menu, over the photo: a list to pick from, hide and reorder, with the masks of the one in
+// hand under it. Deleting its last mask deletes a layer. Drag the menu by its top, and a layer by its name
 
 import { button, el, pen } from './dom.ts';
 import { nameOf, type Hand, type Into, type Lies } from './hand.ts';
@@ -69,6 +69,8 @@ function dragging(
 export function buildPop(hand: Hand, hears: PopHears): Pop {
     /** where the next mask goes, while there's one to choose */
     let adding: Into | null = null;
+    /** the layer in hand, while its masks are folded away */
+    let folded: number | null = null;
     /** a row or a new mask is being dragged, so nothing under it may be rebuilt */
     let carrying = false;
     /** what the list was last drawn from */
@@ -233,9 +235,21 @@ export function buildPop(hand: Hand, hears: PopHears): Pop {
             'aria-label',
             `${hidden ? 'Show' : 'Hide'} ${layer.name}`,
         );
-        const wipe = button('×', () => hand.drop(id), 'fs-act');
-        wipe.setAttribute('aria-label', `Delete ${layer.name}`);
-        const row = el('div', 'fs-layer', pick, eye, wipe);
+        const isOpen = hand.layer()?.id === id && folded !== id;
+        const fold = button(
+            '',
+            () => {
+                folded = isOpen ? id : null;
+                if (hand.layer()?.id !== id) return hand.pick(id);
+                if (isOpen && adding !== 'new') adding = null;
+                sync();
+            },
+            'fs-act fs-fold',
+        );
+        fold.append(icon('fold'));
+        fold.setAttribute('aria-label', `Masks in ${layer.name}`);
+        fold.setAttribute('aria-expanded', String(isOpen));
+        const row = el('div', 'fs-layer', pick, eye, fold);
         row.classList.toggle('fs-unseen', hidden);
         const moveTo = (to: number): void => hand.move(id, count - 1 - to);
         pick.addEventListener('keydown', (e) => {
@@ -339,9 +353,12 @@ export function buildPop(hand: Hand, hears: PopHears): Pop {
             },
             'fs-sign',
         );
-        wipe.setAttribute('aria-label', 'Delete this mask');
-        // the last one goes with its layer
-        wipe.hidden = shapes.length === 1;
+        wipe.setAttribute(
+            'aria-label',
+            shapes.length > 1
+                ? 'Delete this mask'
+                : 'Delete this mask and its layer',
+        );
         return el('div', 'fs-piece-row', sign, pick, wipe);
     }
 
@@ -350,6 +367,7 @@ export function buildPop(hand: Hand, hears: PopHears): Pop {
         const all = hand.layers();
         name.textContent = hand.choosing() ? 'Subject' : 'Layers';
         const layer = hand.layer();
+        if (folded !== layer?.id) folded = null;
         // without a layer in hand there's nothing to add to
         if (!layer && adding !== 'new') adding = null;
         rows.hidden = !all.length;
@@ -362,6 +380,7 @@ export function buildPop(hand: Hand, hears: PopHears): Pop {
             all.map(({ edits: _, ...rest }) => rest),
             layer?.id,
             hand.at(),
+            folded,
             hand.subject()?.id,
         ]);
         if (as === listed) return;
@@ -377,7 +396,7 @@ export function buildPop(hand: Hand, hears: PopHears): Pop {
                 .reverse()
                 .flatMap((each, i) => [
                     rowOf(each, i, all.length),
-                    ...(each === layer ? [pieces] : []),
+                    ...(each === layer && each.id !== folded ? [pieces] : []),
                 ]),
         );
     }

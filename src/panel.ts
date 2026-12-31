@@ -206,12 +206,10 @@ function fileName(name: string): HTMLElement {
     return node;
 }
 
-/** the tray's usual height, which the photo makes room for; it must match --fs-rest */
-const TRAY = 210;
-
-/** `parts` swaps between the menus; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `skin` picks the skin, `balance` finds the white balance, `dropper` picks colours, which `only` shows; `sun` puts the flare on a light; `flame` picks what Burn burns; `glide` moves the sliders to a look; `colours` finds the photo's main ones; `picture` asks for one to mask with, and `masking` hears when the mask's own settings are in use */
+/** `parts` swaps between the menus, and `tabs` between the camera and the layers on phones; `cards` holds the styles, for the filter's; `auto` goes by the tone chart, and `skin` picks the skin, `balance` finds the white balance, `dropper` picks colours, which `only` shows; `sun` puts the flare on a light; `flame` picks what Burn burns; `glide` moves the sliders to a look; `colours` finds the photo's main ones; `picture` asks for one to mask with, and `masking` hears when the mask's own settings are in use */
 export function buildPanel(
     parts: HTMLElement,
+    tabs: HTMLElement,
     cards: HTMLElement,
     change: Change,
     pull: Pull,
@@ -388,10 +386,6 @@ export function buildPanel(
             slider('Midtones', 'midtones', -100, change),
             slider('Highlights', 'highlights', -100, change),
             slider('Shadows', 'shadows', -100, change),
-            heading('Detail'),
-            slider('Clarity', 'clarity', -100, change),
-            slider('Sharpen', 'sharpen', 0, change),
-            slider('Dehaze', 'dehaze', -100, change),
             {
                 node: el(
                     'div',
@@ -407,6 +401,10 @@ export function buildPanel(
             heading('Colour grading'),
             buildGrader(change, glide),
             buildSwatches(skin, dropper, change, only),
+            heading('Effects'),
+            slider('Clarity', 'clarity', -100, change),
+            slider('Sharpen', 'sharpen', 0, change),
+            slider('Dehaze', 'dehaze', -100, change),
         ],
         shutter: [
             heading('Long exposure'),
@@ -868,6 +866,7 @@ export function buildPanel(
     const tray = buildTray(
         {
             parts,
+            tabs,
             cards,
             credit,
             slots: slots.node,
@@ -888,12 +887,10 @@ export function buildPanel(
             hand,
             picture,
             masking,
+            back: () => pull.letGo(true),
         },
     );
-    const grip = buildGrip(
-        () => (narrow.matches ? tray.node.offsetHeight : inner.offsetWidth),
-        pull,
-    );
+    const grip = buildGrip(() => inner.offsetWidth, pull);
     const node = el('aside', 'fs-panel', grip, inner, tray.node);
     node.setAttribute('aria-label', 'Controls');
 
@@ -928,8 +925,8 @@ export function buildPanel(
     // notes and tools over the photo keep clear of the tray, however tall it is
     new ResizeObserver(() =>
         node.parentElement?.style.setProperty(
-            '--fs-over',
-            `${Math.max(0, node.offsetHeight - TRAY)}px`,
+            '--fs-tray',
+            `${tray.node.offsetHeight}px`,
         ),
     ).observe(tray.node);
 
@@ -950,7 +947,7 @@ export function buildPanel(
             for (const c of filmOnly) c.node.hidden = look.grain !== 'film';
         },
         hold: (part) => {
-            node.inert = !part;
+            inner.inert = grip.inert = !part;
             if (part !== 'body') {
                 setLevelling(false);
                 setBending(false);
