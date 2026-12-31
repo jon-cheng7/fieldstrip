@@ -12,6 +12,7 @@ import { bent, carried, FLAT, isNear } from './bend.ts';
 import { BARE, matOf, reshaped } from './border.ts';
 import { button, clearKey, el } from './dom.ts';
 import type { CompareWay } from './tools.ts';
+import { mainColours } from './colours.ts';
 import { buildDrop } from './drop.ts';
 import {
     FINISHES,
@@ -21,6 +22,7 @@ import {
     type FinishName,
 } from './finish.ts';
 import {
+    flipped,
     framed,
     locked,
     MOST_TILT,
@@ -28,6 +30,7 @@ import {
     shaped,
     WHOLE,
     recropped,
+    turned,
     type Mix,
     type Frame,
 } from './frame.ts';
@@ -67,7 +70,7 @@ import { buildStage } from './stage.ts';
 import { buildStrip } from './strip.ts';
 import { isPicked, skinIn } from './skin.ts';
 import { cssOf } from './swatches.ts';
-import { hintByTouch } from './touch.ts';
+import { fitScreen, hintByTouch } from './touch.ts';
 import { Mismatch, mixOnto } from './trichrome.ts';
 import { printOf } from './alike.ts';
 import { buildRecent } from './recent.ts';
@@ -121,6 +124,10 @@ let only: Swatch | null = null;
 let sunFrom = START.flareAt;
 /** and where the prism's clear spot was */
 let clearFrom = START.prismAt;
+/** which of those a drag on the photo moves, on phones; null for neither */
+let placing: 'flareAt' | 'prismAt' | null = null;
+/** where it was before the drag */
+let pinFrom: Look['flareAt'] | null = null;
 /** the corner the date was in before it was dragged; null when it isn't being */
 let dateFrom: Frame['stamp']['side'] | null = null;
 /** the trichrome's colour whose shot is being moved */
@@ -174,6 +181,17 @@ const stage = buildStage({
             reframe(stamped(frame, { side: to }), done);
     },
     grabbed: (spot, up, done) => pull(spot, up, done),
+    pinned: (at, done) => {
+        if (!placing) return;
+        if (!pinFrom) {
+            land();
+            pinFrom = look[placing];
+        }
+        const to = at ?? pinFrom;
+        if (done) pinFrom = null;
+        change({ [placing]: to }, done);
+        if (!done) panel.sync(look);
+    },
     moved: (by, done) => {
         if (inHand !== null) shove(inHand, by, done);
     },
@@ -286,7 +304,10 @@ const panel = buildPanel(
         border: (part, done) =>
             reframe(bordered({ ...frame.border, ...part }), done),
         borderShape: (shape) =>
-            reframe(bordered(reshaped(frame.border, shape)), true),
+            reframe(
+                bordered({ ...reshaped(frame.border, shape), on: true }),
+                true,
+            ),
         stamp: (part, done) => reframe(stamped(frame, part), done),
         startOver: () => {
             land();
@@ -294,6 +315,15 @@ const panel = buildPanel(
             frame = { ...WHOLE, mix: history.steps[0]!.edit.frame.mix };
             catchUp();
             settle();
+            redraw();
+        },
+        set: (part, done) => reframe({ ...frame, ...part }, done),
+        unturn: () => {
+            const upright = frame.mirror ? flipped(frame, 'across') : frame;
+            reframe(turned(photo, upright, -upright.turns), true);
+        },
+        place: (spot) => {
+            placing = spot;
             redraw();
         },
     },
@@ -465,6 +495,12 @@ const panel = buildPanel(
         glide({ ...look, ...part });
     },
     slots,
+    () => {
+        const as = straight();
+        const plain = ungraded(look);
+        const { image } = paint(as.sample, photo.levels, plain, as.stage);
+        return mainColours(as, frame, image);
+    },
 );
 
 /** Auto for the whole picture, and the faces in it */
@@ -591,6 +627,8 @@ function redraw(): void {
         const moves = look.streak || look.split;
         const marking = shutterOpen && !plain;
         stage.outline(marking && moves ? look : null);
+        const pinned = placing === 'flareAt' ? look.flareOn : look.prismOn;
+        stage.pin(marking && placing && pinned ? look[placing] : null);
         stage.date(filmOpen && !plain ? dateNow() : null);
         stage.halve(marking && look.diopterOn ? look : null);
         // the view can change without the tones, as when the camera opens
@@ -1347,6 +1385,7 @@ app.append(
     camera.node,
     panel.node,
 );
+fitScreen(app);
 hintByTouch((text) => stage.say(text));
 panel.hold(null);
 setIdle(true);

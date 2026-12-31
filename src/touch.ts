@@ -1,7 +1,10 @@
-// What fingers need that a mouse doesn't: more room, double taps, and hints without hovering
+// What phones and fingers need: more room, double taps, hints without hovering, and the screen's real height
 
 /** a finger is the main way to point here, as on a phone or a tablet */
 export const isFinger = (): boolean => matchMedia('(pointer: coarse)').matches;
+
+/** a phone, or a window as narrow as one, where the menu is a tray at the bottom */
+export const narrow = matchMedia('(max-width: 760px)');
 
 /** a phone, either way up */
 export const phone = matchMedia(
@@ -13,11 +16,40 @@ export const isApple = (): boolean =>
     /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
+/**
+ * Keeps the page as tall as what can really be seen. Safari's own units can
+ * come out too tall, which hides the foot of the page behind its address bar
+ */
+export function fitScreen(app: HTMLElement): void {
+    const seen = window.visualViewport;
+    if (!seen) return;
+    const fit = (): void => {
+        // the keyboard takes room too, but only for a moment
+        if (document.activeElement?.matches('.fs-rename')) return;
+        const tall = Math.floor(
+            Math.min(window.innerHeight, seen.height * seen.scale),
+        );
+        app.style.setProperty('--fs-screen', `min(100dvh, ${tall}px)`);
+        // the keyboard can leave the page pushed up
+        if (seen.scale === 1 && window.scrollY) window.scrollTo(0, 0);
+    };
+    seen.addEventListener('resize', fit);
+    window.addEventListener('resize', fit);
+    window.addEventListener('pageshow', fit);
+    // once the keyboard has gone
+    window.addEventListener('focusout', () => setTimeout(fit, 300));
+    fit();
+}
+
 /** two taps closer than this are one double tap, in ms and css pixels */
 const TWICE = 350;
 const NEARBY = 24;
 /** further than this is a drag */
 const STILL = 10;
+
+/** how far a press can stray and still be one, in css pixels: fingers wobble more than a mouse */
+export const slack = (e: PointerEvent): number =>
+    e.pointerType === 'touch' ? STILL : 5;
 
 /** hears a double-click, or a double tap, which some phones don't count as one */
 export function onDouble(node: HTMLElement, run: () => void): void {
@@ -47,7 +79,7 @@ export function onDouble(node: HTMLElement, run: () => void): void {
 }
 
 /** how long a finger rests on something to ask what it is, in ms */
-const ASK = 500;
+const ASK = 700;
 
 /** says what a control is for when a finger rests on it, without pressing it */
 export function hintByTouch(say: (text: string) => void): void {

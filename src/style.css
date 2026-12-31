@@ -45,6 +45,7 @@ body {
 /* --fs-open runs 0 to 1 as the panel comes out, and the layout follows it */
 #app {
     --fs-open: 0;
+    --fs-screen: 100dvh;
     /* the folded camera's height */
     --fs-low: 80px;
     --fs-tall: clamp(190px, 32dvh, 280px);
@@ -53,7 +54,7 @@ body {
             312px * var(--fs-open)
         );
     grid-template-areas: 'bar bar' 'stage panel';
-    height: 100dvh;
+    height: var(--fs-screen);
     /* not hidden, which still lets a focused slider drag the page sideways */
     overflow: clip;
 }
@@ -635,6 +636,21 @@ body {
     border: 2px solid #fff;
     border-radius: 50%;
     background: var(--fs-accent);
+}
+
+/* where the flare's light or the prism's clear spot is, on phones */
+.fs-tack {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    translate: -50% -50%;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: radial-gradient(var(--fs-accent) 4px, transparent 5px);
+    box-shadow:
+        0 0 2px #000c,
+        inset 0 0 2px #000c;
+    pointer-events: none;
 }
 
 /* the diopter's point, and the handle that turns it */
@@ -1308,9 +1324,9 @@ body {
     background-color: var(--fs-accent);
 }
 
-.fs-body > .fs-fronts + .fs-sub,
-.fs-body > .fs-fronts + .fs-title-row,
-.fs-body > .fs-fronts + div > .fs-switch {
+.fs-body > .fs-sub:first-child,
+.fs-body > .fs-title-row:first-child,
+.fs-body > :first-child > .fs-switch {
     margin-top: 0;
 }
 
@@ -1448,6 +1464,7 @@ body {
 
 .fs-tick {
     appearance: none;
+    border-radius: 0;
     flex: none;
     width: 16px;
     height: 16px;
@@ -1857,13 +1874,6 @@ body {
     height: 27px;
 }
 
-/* only phones have them */
-.fs-knob,
-.fs-fronts,
-.fs-readout:empty {
-    display: none;
-}
-
 .fs-value {
     justify-self: end;
     min-width: 38px;
@@ -1980,25 +1990,48 @@ body {
     outline-offset: 0;
 }
 
-/* phones: the photo on top, the panel scrolls below */
+/* only phones have it */
+.fs-tray {
+    display: none;
+}
+
+/* phones: the photo on top, a short tray under it */
 
 @media (max-width: 760px) {
     #app {
         --fs-low: 68px;
         --fs-tall: 168px;
+        /* what the photo makes room for: the tray at its usual height. A taller one slides up over the photo */
+        --fs-rest: 210px;
+        /* whatever floats over the photo's foot starts from here */
+        --fs-clear: calc(
+            var(--fs-low) * (1 - var(--fs-open)) + var(--fs-over, 0px) *
+                var(--fs-open)
+        );
         grid-template:
             48px minmax(0, 1fr)
-            calc(var(--fs-menu, 250px) * var(--fs-open)) / minmax(0, 1fr);
+            calc(var(--fs-rest) * var(--fs-open)) / minmax(0, 1fr);
         grid-template-areas: 'bar' 'stage' 'panel';
     }
 
-    /* the menu is at the bottom, so it pulls down; off to the side, clear of the camera */
+    .fs-panel {
+        z-index: 2;
+        align-self: end;
+        translate: 0 calc((1 - var(--fs-open)) * 100%);
+    }
+
+    .fs-inner,
+    .fs-tags {
+        display: none;
+    }
+
+    /* it pulls down; off to the side, clear of the camera */
     .fs-grip {
         top: auto;
-        right: 12px;
+        right: 16px;
         bottom: 100%;
-        width: 88px;
-        height: 20px;
+        width: 72px;
+        height: 18px;
         translate: none;
         border: 2px solid var(--fs-ink);
         border-bottom: 0;
@@ -2008,32 +2041,474 @@ body {
                     var(--fs-ink) 0 2px,
                     transparent 2px 6px
                 )
-                center / 50px 8px no-repeat,
+                center / 38px 6px no-repeat,
             var(--fs-pale);
         cursor: ns-resize;
     }
 
-    .fs-inner {
+    .fs-tray {
         display: block;
-        width: 100%;
-        height: var(--fs-menu, 250px);
+    }
+
+    /* what's cleared keeps its room, so nothing shifts */
+    .fs-gone {
+        visibility: hidden;
+    }
+
+    /* the chosen tool: its name or its settings', then the one that's open. The sides are left clear, as a swipe there is the phone's own */
+
+    .fs-controls {
+        min-height: 92px;
+        /* only the calendar on a small phone needs it */
+        max-height: calc(var(--fs-screen) - 166px);
+        padding: 6px 16px 4px;
         overflow: hidden auto;
+        overscroll-behavior: none;
         scrollbar-width: none;
     }
 
-    .fs-inner::-webkit-scrollbar {
+    .fs-tool-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 36px;
+    }
+
+    .fs-tool-head h3 {
+        margin-right: auto;
+        font: 400 18.333px/1 var(--fs-pixel);
+    }
+
+    .fs-tray .fs-tool-head .fs-btn {
+        flex: none;
+        width: 32px;
+        height: 32px;
+        padding: 0 0 2px !important;
+    }
+
+    .fs-tray .fs-tool-head .fs-skin {
+        width: auto;
+        padding-inline: 8px !important;
+    }
+
+    .fs-tool-head .fs-check {
+        height: 36px;
+        margin-right: 4px;
+    }
+
+    .fs-tool-head > .fs-keys {
+        flex: 1;
+        min-width: 0;
+        padding: 0;
+    }
+
+    .fs-tray .fs-tool-head > .fs-keys .fs-key {
+        flex: 1 1 auto;
+        width: auto;
+    }
+
+    .fs-perch {
+        display: flex;
+    }
+
+    .fs-names {
+        display: flex;
+        flex: 1;
+        min-width: 0;
+        margin-left: -6px;
+        overflow: auto hidden;
+        overscroll-behavior: none;
+        scrollbar-width: none;
+    }
+
+    .fs-named-key {
+        position: relative;
+        flex: none;
+        height: 36px;
+        padding: 0 6px;
+        border: 0;
+        background: none;
+        color: color-mix(in srgb, var(--fs-ink), var(--fs-pale) 28%);
+        font: 500 12px/1 var(--fs-text);
+        white-space: nowrap;
+        cursor: pointer;
+        /* so they can be swept along where they don't all fit */
+        touch-action: pan-x;
+    }
+
+    .fs-named-key[aria-pressed='true'] {
+        color: var(--fs-ink);
+        font-weight: 700;
+    }
+
+    .fs-named-key[aria-pressed='true']::after {
+        content: '';
+        position: absolute;
+        inset: auto 6px 4px;
+        height: 3px;
+        background: var(--fs-ink);
+    }
+
+    .fs-tool-box > .fs-keys {
+        height: 44px;
+        padding: 2px 0;
+    }
+
+    .fs-tool-box > .fs-keys > .fs-btn {
+        flex: 1;
+        min-width: 0;
+        width: auto;
+        height: 40px;
+    }
+
+    .fs-tool-box > .fs-wide {
+        height: 40px;
+        margin: 2px 0;
+    }
+
+    /* a lot to fit in one row, so each is as wide as its name */
+    .fs-tool-box > .fs-snug > .fs-key {
+        flex: 1 1 auto;
+        padding-inline: 2px !important;
+        font-size: 11px;
+        letter-spacing: -0.3px;
+    }
+
+    .fs-tool-box .fs-ink.fs-unset {
+        opacity: 0.45;
+    }
+
+    .fs-off > :not(.fs-tool-head) {
+        opacity: 0.55;
+    }
+
+    /* the slider */
+
+    .fs-slide {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 44px;
+        align-items: center;
+        gap: 8px;
+        height: 44px;
+    }
+
+    .fs-track {
+        position: relative;
+        height: 100%;
+        cursor: ew-resize;
+        touch-action: none;
+        outline-offset: -2px;
+    }
+
+    .fs-groove {
+        position: absolute;
+        inset: calc(50% - 4px) 0 auto;
+        height: 8px;
+        border: 2px solid var(--fs-ink);
+        background: var(--fs-white);
+    }
+
+    .fs-fill {
+        position: absolute;
+        top: calc(50% - 2px);
+        left: calc(12px + (100% - 24px) * var(--fs-from));
+        width: calc((100% - 24px) * (var(--fs-to) - var(--fs-from)));
+        height: 4px;
+        background: var(--fs-accent);
+    }
+
+    .fs-centred::before {
+        content: '';
+        position: absolute;
+        top: calc(50% - 10px);
+        left: calc(50% - 1px);
+        width: 2px;
+        height: 20px;
+        background: var(--fs-ink);
+    }
+
+    .fs-thumb {
+        position: absolute;
+        top: calc(50% - 16px);
+        left: calc((100% - 24px) * var(--fs-at));
+        width: 24px;
+        height: 32px;
+        border: 2px solid var(--fs-ink);
+        background:
+            linear-gradient(var(--fs-ink), var(--fs-ink)) center / 2px 14px
+                no-repeat,
+            var(--fs-pale);
+        box-shadow:
+            inset 2px 2px var(--fs-white),
+            inset -2px -3px var(--fs-mid);
+    }
+
+    .fs-track:active .fs-thumb {
+        background-color: var(--fs-accent);
+    }
+
+    .fs-reads {
+        justify-self: end;
+        font-weight: 500;
+        white-space: nowrap;
+    }
+
+    .fs-reads.fs-lit {
+        font-weight: 700;
+    }
+
+    /* the glow's colours, in halation.ts, round the wheel */
+    .fs-rainbow .fs-groove {
+        background: linear-gradient(
+            90deg,
+            #f33,
+            #ff3,
+            #3f3,
+            #3ff,
+            #33f,
+            #f3f,
+            #f33
+        );
+    }
+
+    .fs-rainbow .fs-fill {
         display: none;
     }
 
+    .fs-named {
+        grid-template-columns: 58px minmax(0, 1fr) 32px;
+        gap: 4px;
+        height: 28px;
+        font-size: 11px;
+    }
+
+    .fs-named .fs-thumb {
+        top: calc(50% - 12px);
+        left: calc((100% - 18px) * var(--fs-at));
+        width: 18px;
+        height: 24px;
+        background-size:
+            2px 10px,
+            auto;
+    }
+
+    .fs-named .fs-fill {
+        left: calc(9px + (100% - 18px) * var(--fs-from));
+        width: calc((100% - 18px) * (var(--fs-to) - var(--fs-from)));
+    }
+
+    /* what some tools have besides */
+
+    .fs-tool-head .fs-chips {
+        flex: 1;
+        gap: 5px;
+        min-width: 0;
+        padding: 0 0 0 4px;
+    }
+
+    .fs-tool-head .fs-chip {
+        flex: 0 1 34px;
+        min-width: 0;
+        height: 30px;
+    }
+
+    .fs-wheel {
+        display: grid;
+        grid-template-columns: 120px minmax(0, 1fr);
+        gap: 12px;
+        height: 120px;
+        margin: 6px 0 4px;
+    }
+
+    .fs-wheel .fs-pad {
+        width: 120px;
+        height: 120px;
+        margin: 0;
+    }
+
+    .fs-wheel .fs-keys {
+        height: 36px;
+        padding: 0;
+    }
+
+    .fs-wheel .fs-key {
+        flex: 1 1 auto;
+        height: 32px;
+        padding-inline: 1px !important;
+        font-size: 11px;
+        letter-spacing: -0.4px;
+    }
+
+    .fs-slots-at {
+        height: 44px;
+        padding: 1px 0;
+    }
+
+    .fs-slots-at .fs-slot-key {
+        height: 42px;
+    }
+
+    .fs-file-facts {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        height: 44px;
+        white-space: nowrap;
+    }
+
+    .fs-file-facts span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .fs-tray .fs-read {
+        height: 40px;
+        margin: 2px 0;
+    }
+
+    .fs-tray .fs-back {
+        margin: 4px 0 8px;
+    }
+
+    /* one row of tools, whatever the menu */
+
+    .fs-shelf {
+        position: relative;
+        display: flex;
+        align-items: center;
+        height: 60px;
+        padding: 0 10px;
+        overflow: auto hidden;
+        border-top: 2px solid color-mix(in srgb, var(--fs-mid), transparent 40%);
+        overscroll-behavior: none;
+        scrollbar-width: none;
+    }
+
+    .fs-shelf::-webkit-scrollbar,
+    .fs-names::-webkit-scrollbar {
+        display: none;
+    }
+
+    .fs-left {
+        mask-image: linear-gradient(90deg, transparent, #000 28px);
+    }
+
+    .fs-right {
+        mask-image: linear-gradient(270deg, transparent, #000 28px);
+    }
+
+    .fs-left.fs-right {
+        mask-image: linear-gradient(
+            90deg,
+            transparent,
+            #000 28px calc(100% - 28px),
+            transparent
+        );
+    }
+
+    .fs-pick {
+        position: relative;
+        flex: none;
+        height: 44px;
+        padding: 0 10px;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: 500 12px/1 var(--fs-text);
+        white-space: nowrap;
+        cursor: pointer;
+    }
+
+    .fs-pick[aria-pressed='true'] {
+        background: var(--fs-ink);
+        clip-path: var(--fs-notch);
+        color: var(--fs-white);
+    }
+
+    /* it's doing something to the photo */
+    .fs-pick.fs-lit::before {
+        content: '';
+        position: absolute;
+        top: 5px;
+        left: calc(50% - 3px);
+        width: 6px;
+        height: 4px;
+        background: var(--fs-accent);
+    }
+
+    .fs-shelf > .fs-starts {
+        margin-left: 17px;
+    }
+
+    .fs-starts:not([aria-pressed='true'])::after {
+        content: '';
+        position: absolute;
+        top: 10px;
+        left: -9px;
+        width: 2px;
+        height: 24px;
+        background: var(--fs-mid);
+    }
+
+    .fs-shelf .fs-auto {
+        flex: none;
+        height: 38px;
+    }
+
+    .fs-shelf .fs-cards {
+        display: flex;
+        flex: none;
+        gap: 0;
+        margin: 0;
+    }
+
+    .fs-shelf .fs-card {
+        flex: none;
+        width: 66px;
+        padding: 0 3px;
+        font-size: 11px;
+        letter-spacing: -0.4px;
+    }
+
+    .fs-shelf .fs-card canvas,
+    .fs-shelf .fs-fresh i {
+        height: 38px;
+    }
+
+    .fs-shelf .fs-card .fs-was {
+        left: 3px;
+        width: calc(100% - 6px);
+    }
+
+    .fs-shelf .fs-card span {
+        padding: 4px 0 0;
+    }
+
+    .fs-shelf .fs-saved {
+        flex: none;
+        width: 66px;
+    }
+
+    .fs-shelf .fs-rename {
+        width: 130px;
+    }
+
+    .fs-shelf .fs-credit {
+        width: 164px;
+        padding: 0 0 0 14px;
+    }
+
+    /* the camera's parts, where the camera was */
+
     .fs-parts {
-        position: sticky;
-        z-index: 1;
-        top: 0;
+        position: relative;
+        height: 58px;
     }
 
     .fs-part {
         gap: 3px;
-        padding: 4px 0 5px;
+        padding: 5px 0 6px;
         color: color-mix(
             in srgb,
             var(--fs-bar-text) calc(var(--fs-up, 1) * 200% - 100%),
@@ -2046,306 +2521,56 @@ body {
     }
 
     .fs-part canvas {
+        position: relative;
+        z-index: 1;
         width: 37px;
         height: 32px;
     }
 
-    /* the icons come in from the camera, above the menu */
-    .fs-panel:has(.fs-flying) {
-        z-index: 2;
+    /* over the photo's foot, clear of the tray */
+
+    .fs-note {
+        bottom: calc(var(--fs-clear) + 56px);
+        width: max-content;
+        background: var(--fs-ink);
+        color: var(--fs-white);
     }
 
-    .fs-inner:has(.fs-flying) {
-        overflow: visible;
+    .fs-offer {
+        margin-bottom: calc(var(--fs-clear) + 56px);
     }
 
-    .fs-tags,
-    .fs-tones {
-        display: none;
-    }
-
-    .fs-readout:not(:empty) {
-        position: absolute;
-        bottom: calc(100% + 34px);
-        left: 50%;
-        padding: 7px 12px 8px;
-        translate: -50%;
-        background: var(--fs-accent);
-        clip-path: var(--fs-notch);
-        color: var(--fs-on-accent);
-        font: 400 22px/1 var(--fs-pixel);
-        white-space: nowrap;
-        pointer-events: none;
-    }
-
-    /* its heading and Reset go last, out of the way */
-    .fs-section {
-        height: auto;
-    }
-
-    .fs-head {
-        order: 1;
-        padding-inline: 24px;
-        scrollbar-gutter: auto;
-    }
-
-    .fs-over,
-    .fs-credit {
-        order: 2;
-        margin-inline: 24px;
-        padding-inline: 12px;
-    }
-
-    .fs-credit {
-        padding-inline: 0;
-    }
-
-    .fs-section:has(.fs-inside) > :not(.fs-body) {
-        display: none;
-    }
-
-    /* the sides are left clear: a swipe there is the phone's own */
-    .fs-body {
-        overflow: visible;
-        padding: 6px 24px;
-        scrollbar-gutter: auto;
-    }
-
-    .fs-body,
-    .fs-fronts,
-    .fs-set,
-    .fs-body div:has(> .fs-row) {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        align-items: center;
-    }
-
-    .fs-body > *,
-    .fs-fronts > *,
-    .fs-set > *,
-    .fs-body div:has(> .fs-row) > * {
-        grid-column: 1 / -1;
-    }
-
-    /* their knobs carry on along the same row */
-    .fs-set > .fs-set,
-    .fs-body div:has(> .fs-row) > .fs-set {
-        display: contents;
-    }
-
-    .fs-set > .fs-set:disabled > .fs-row,
-    .fs-body div:has(> .fs-row) > .fs-set:disabled > .fs-row {
-        opacity: 0.4;
-    }
-
-    /* the front page, and the page that's open */
-    .fs-body > .fs-sub:not(.fs-at),
-    .fs-body > [data-page]:not(.fs-at),
-    .fs-inside > :not(.fs-at, .fs-fronts),
-    .fs-inside > .fs-fronts > :not(.fs-back-key),
-    .fs-body:not(.fs-inside) .fs-back-key {
-        display: none;
-    }
-
-    .fs-body {
-        position: relative;
-    }
-
-    .fs-back-key {
+    /* each key on its own, in the corner */
+    .fs-rail {
+        top: auto;
+        bottom: calc(var(--fs-over, 0px) * var(--fs-open) + 8px);
+        left: 8px;
         display: flex;
-        align-items: center;
-        gap: 10px;
-        height: 44px;
+        gap: 6px;
+        translate: none;
+    }
+
+    .fs-tools {
         padding: 0;
         border: 0;
         background: none;
-        color: inherit;
-        font: 400 16.5px/1 var(--fs-pixel);
-        cursor: pointer;
+        box-shadow: none;
     }
 
-    .fs-back-key i {
-        font-size: 22px;
-        font-style: normal;
+    .fs-rail .fs-tool {
+        width: 40px;
+        height: 40px;
     }
 
-    /* a page's switch, or its keys, sit across from its name */
-    .fs-inside > .fs-switch,
-    .fs-inside > .fs-title-row,
-    .fs-inside > div > .fs-switch:first-child,
-    .fs-inside > div > .fs-title-row:first-child {
-        position: absolute;
-        top: 6px;
-        right: 24px;
-        height: 44px;
-        min-height: 0;
-        margin: 0;
-        font-size: 0;
+    .fs-ways {
+        top: auto;
+        bottom: calc(100% + 8px);
+        left: 0;
     }
 
-    .fs-inside > .fs-title-row > .fs-sub,
-    .fs-inside > div > .fs-title-row:first-child > .fs-sub {
-        display: none;
-    }
-
-    .fs-inside .fs-switch {
-        padding-left: 24px;
-    }
-
-    .fs-doors {
-        display: flex;
-        gap: 6px;
-        padding-bottom: 6px;
-    }
-
-    .fs-doors .fs-btn {
-        flex: 1 1 auto;
-        min-width: 0;
-        padding-inline: 4px;
-        font-size: 11px;
-    }
-
-    .fs-body .fs-balance {
-        grid-column: auto;
-        justify-content: center;
-        margin: 0;
-    }
-
-    .fs-balance .fs-sub {
-        display: none;
-    }
-
-    .fs-balance .fs-sub + .fs-btn {
-        margin: 0;
-    }
-
-    /* knobs: the number beside each, and the name under it */
-    .fs-body .fs-row:not(.fs-tilt) {
-        position: relative;
-        grid-column: auto;
-        grid-template-columns: 38px 27px;
-        justify-content: center;
-        align-content: center;
-        gap: 2px 0;
-        height: 58px;
-        font-size: 11px;
-        line-height: 1;
-    }
-
-    .fs-row > .fs-knob {
-        display: block;
-        grid-area: 1 / 1;
-        touch-action: none;
-        cursor: ns-resize;
-    }
-
-    /* anywhere in its cell will do */
-    .fs-knob::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-    }
-
-    .fs-knob svg {
-        display: block;
-        width: 38px;
-        height: 38px;
-        overflow: visible;
-    }
-
-    .fs-body .fs-row:not(.fs-tilt) > span:not(.fs-knob) {
-        grid-area: 2 / 1 / auto / 3;
-        justify-self: center;
-        white-space: nowrap;
-    }
-
-    .fs-front b,
-    .fs-body .fs-row:not(.fs-tilt) .fs-value {
-        grid-area: 1 / 2;
-        justify-self: start;
-        min-width: 0;
-        height: auto;
-        margin: 0;
-        padding: 0 0 0 2px;
-        opacity: 0.5;
-        pointer-events: none;
-    }
-
-    .fs-front.fs-lit b,
-    .fs-body .fs-row.fs-lit .fs-value {
-        opacity: 1;
-    }
-
-    /* still there for a keyboard or a screen reader */
-    .fs-row:not(.fs-tilt) > .fs-range {
-        position: absolute;
-        inset: 0;
-        height: auto;
-        opacity: 0;
-        pointer-events: none;
-    }
-
-    .fs-row:has(> .fs-range:focus-visible) {
-        outline: 2px solid var(--fs-ink);
-    }
-
-    .fs-knob-track,
-    .fs-knob-lit {
-        fill: none;
-        stroke: var(--fs-mid);
-        stroke-width: 4;
-    }
-
-    .fs-knob-lit {
-        stroke: var(--fs-accent);
-    }
-
-    .fs-knob-edge {
-        stroke: var(--fs-ink);
-        stroke-width: 4;
-    }
-
-    .fs-knob-cap {
-        fill: var(--fs-ink);
-    }
-
-    .fs-knob-mark {
-        stroke: var(--fs-white);
-        stroke-width: 3;
-    }
-
-    .fs-lit .fs-knob-mark {
-        stroke: var(--fs-accent);
-    }
-
-    /* a folded corner: there's more behind it */
-    .fs-front::before {
-        content: '';
-        position: absolute;
-        right: calc(50% - 32px);
-        bottom: 18px;
-        width: 7px;
-        height: 7px;
-        background: linear-gradient(135deg, transparent 50%, currentColor 50%);
-    }
-
-    .fs-cards {
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 4px 5px;
-        margin-bottom: 4px;
-    }
-
-    .fs-card {
-        font-size: 11px;
-    }
-
-    .fs-card canvas,
-    .fs-fresh i {
-        height: 38px;
-    }
-
-    .fs-card span {
-        padding: 3px 0;
+    .fs-more::after {
+        right: 5px;
+        bottom: 7px;
     }
 
     .fs-logo svg + svg,
@@ -2362,12 +2587,9 @@ body {
         padding: 10px;
     }
 
-    /* no margin to spare, so it floats over the photo's edge */
-    .fs-rail {
-        left: 6px;
-    }
-
     .fs-bar {
+        /* what drops from it goes over a tall menu */
+        z-index: 3;
         gap: 3px;
         padding: 0 6px;
     }
@@ -2411,11 +2633,16 @@ body {
         -webkit-touch-callout: none;
     }
 
-    .fs-menus,
-    .fs-inner,
+    /* or a tap soon after another waits to see if it's a double tap to zoom */
+    button,
+    label,
+    input {
+        touch-action: manipulation;
+    }
+
     .fs-body,
     .fs-steps {
-        overscroll-behavior: contain;
+        overscroll-behavior: none;
     }
 
     .fs-btn,
@@ -2547,18 +2774,10 @@ body {
     .fs-bar > .fs-zoom {
         display: none;
     }
-
-    .fs-pad {
-        height: 120px;
-    }
 }
 
 @media (max-width: 340px) and (pointer: coarse) {
     .fs-bar .fs-btn {
         min-width: 40px;
-    }
-
-    .fs-doors .fs-btn {
-        padding-inline: 0;
     }
 }

@@ -1,5 +1,5 @@
 // The grading pad: a colour wheel with a dot each for the shadows, midtones and highlights.
-// Drag a dot towards a colour; the further out, the stronger the tint
+// Drag a dot towards a colour; the further out, the stronger the tint. The tray has the same wheel
 
 import { button, el, pen } from './dom.ts';
 import {
@@ -44,14 +44,18 @@ function strip(grade: Partial<Look>): HTMLElement {
     return node;
 }
 
-/** `glide` moves the dots and sliders there instead of jumping */
-export function buildGrader(
-    change: Change,
-    glide: (part: Partial<Look>) => void,
-): {
+export interface Wheel {
     node: HTMLElement;
     sync(look: Look): void;
-} {
+    /** takes a region's dot in hand */
+    hold(region: number): void;
+}
+
+/** the wheel and its dots; `picked` hears when another region's dot is taken in hand */
+export function buildWheel(
+    change: Change,
+    picked: (region: number) => void,
+): Wheel {
     const canvas = el('canvas', 'fs-pad fs-grade');
     const ctx = pen(canvas);
     canvas.tabIndex = 0;
@@ -60,7 +64,7 @@ export function buildGrader(
     canvas.setAttribute('aria-valuemax', '100');
     canvas.title = 'Double-click to reset';
     let look = START;
-    /** which region the pad and the brightness are for */
+    /** which region's dot is in hand */
     let held = 0;
     /** from the pointer to the dot it picked up */
     let grip: { x: number; y: number } | null = null;
@@ -69,58 +73,11 @@ export function buildGrader(
     const region = () => REGIONS[held]!;
     const reach = (): number => canvas.height / 2 - EDGE;
 
-    const set = (part: Partial<Look>, done: boolean): void => {
+    const move = (part: Partial<Look>, done: boolean): void => {
         look = { ...look, ...part };
         show();
         change(part, done);
     };
-    const keys = keyRow<number>(
-        'Tones to tint',
-        REGIONS.map(({ name }, i) => [i, name]),
-        (i) => {
-            held = i;
-            show();
-        },
-    );
-    const light = buildSlider('Brightness', -100, 0, (value, done) =>
-        set({ [region().light]: value }, done),
-    );
-    const strength = buildSlider('Strength', 0, START.graded, (value, done) =>
-        set({ graded: value }, done),
-    );
-    const all = el('fieldset', 'fs-set', strength.node);
-    const balance = buildSlider('Balance', -100, START.balance, (value, done) =>
-        set({ balance: value }, done),
-    );
-    const blend = buildSlider('Blending', 0, START.blend, (value, done) =>
-        set({ blend: value }, done),
-    );
-    // these do nothing until a region is graded
-    const fine = el('fieldset', 'fs-set', balance.node, blend.node);
-
-    const ready = READY.map(({ name, grade }) => {
-        const node = button(
-            '',
-            () =>
-                glide(
-                    readyIn(look) === name
-                        ? PLAIN
-                        : {
-                              ...PLAIN,
-                              ...grade,
-                              // from one grade to the next, but never to one that can't be seen
-                              graded: look.graded || START.graded,
-                          },
-                ),
-            'fs-btn fs-key',
-        );
-        node.append(name, strip(grade));
-        node.title = 'Press again to clear';
-        return { name, node };
-    });
-    const shelf = el('div', 'fs-ready', ...ready.map((r) => r.node));
-    shelf.setAttribute('role', 'group');
-    shelf.setAttribute('aria-label', 'Ready-made grades');
 
     /** where a region's dot is, from the middle */
     function dot(i: number): { x: number; y: number } {
@@ -182,17 +139,7 @@ export function buildGrader(
     }
 
     function show(): void {
-        const { name, tint, light: lit } = region();
-        keys.press(held);
-        const worn = readyIn(look);
-        for (const r of ready)
-            r.node.setAttribute('aria-pressed', String(r.name === worn));
-        light.show(look[lit]);
-        strength.show(look.graded);
-        all.disabled = !isGraded(look);
-        balance.show(look.balance);
-        blend.show(look.blend);
-        fine.disabled = !hasRegions(look);
+        const { name, tint } = region();
         canvas.setAttribute('aria-label', `${name} tint`);
         canvas.setAttribute('aria-valuenow', String(look[tint]));
         draw();
@@ -212,8 +159,8 @@ export function buildGrader(
         const [x, y] = [at.x + grip.x, at.y + grip.y];
         const away = Math.hypot(x, y);
         const { hue, tint } = region();
-        if (away < REST) return set({ [tint]: 0 }, false);
-        set(
+        if (away < REST) return move({ [tint]: 0 }, false);
+        move(
             {
                 [hue]: round((Math.atan2(-y, x) * 180) / Math.PI),
                 [tint]: Math.round(Math.min(1, away / reach()) * 100),
@@ -229,12 +176,15 @@ export function buildGrader(
             Math.hypot(dot(i).x - at.x, dot(i).y - at.y);
         // the one in hand first, as they all start in the middle
         const near = [held, 0, 1, 2].find((i) => far(i) <= NEAR);
-        if (near !== undefined) held = near;
+        if (near !== undefined && near !== held) {
+            held = near;
+            picked(near);
+        }
         const from = near === undefined ? at : dot(near);
         grip = { x: from.x - at.x, y: from.y - at.y };
         canvas.setPointerCapture(e.pointerId);
         if (near === undefined) follow(e);
-        else show();
+        else draw();
     });
     canvas.addEventListener('pointermove', follow);
     for (const name of ['pointerup', 'pointercancel'] as const)
@@ -245,7 +195,7 @@ export function buildGrader(
         });
     onDouble(canvas, () => {
         const { hue, tint } = region();
-        set({ [hue]: START[hue], [tint]: START[tint] }, true);
+        move({ [hue]: START[hue], [tint]: START[tint] }, true);
     });
 
     const KEYS: Record<string, () => Partial<Look>> = {
@@ -262,7 +212,7 @@ export function buildGrader(
         const step = KEYS[e.key];
         if (!step) return;
         e.preventDefault();
-        set(step(), false);
+        move(step(), false);
     });
     canvas.addEventListener('keyup', (e) => {
         if (KEYS[e.key]) change({}, true);
@@ -272,7 +222,114 @@ export function buildGrader(
     new ResizeObserver(draw).observe(canvas);
 
     return {
-        node: el('div', '', shelf, keys.node, canvas, light.node, all, fine),
+        node: canvas,
+        sync: (next) => {
+            look = next;
+            show();
+        },
+        hold: (next) => {
+            held = next;
+            show();
+        },
+    };
+}
+
+/** what pressing a ready-made grade does: puts it on, or clears it when it's there already */
+export function graded(look: Look, name: string): Partial<Look> {
+    const ready = READY.find((r) => r.name === name);
+    if (!ready || readyIn(look) === name) return PLAIN;
+    // from one grade to the next, but never to one that can't be seen
+    const strength = look.graded || START.graded;
+    return { ...PLAIN, ...ready.grade, graded: strength };
+}
+
+/** `glide` moves the dots and sliders there instead of jumping */
+export function buildGrader(
+    change: Change,
+    glide: (part: Partial<Look>) => void,
+): {
+    node: HTMLElement;
+    sync(look: Look): void;
+} {
+    let look = START;
+    /** which region the pad and the brightness are for */
+    let held = 0;
+    const region = () => REGIONS[held]!;
+
+    const set = (part: Partial<Look>, done: boolean): void => {
+        look = { ...look, ...part };
+        show();
+        change(part, done);
+    };
+    const wheel = buildWheel(set, (i) => {
+        held = i;
+        show();
+    });
+    const keys = keyRow<number>(
+        'Tones to tint',
+        REGIONS.map(({ name }, i) => [i, name]),
+        (i) => {
+            held = i;
+            show();
+        },
+    );
+    const light = buildSlider('Brightness', -100, 0, (value, done) =>
+        set({ [region().light]: value }, done),
+    );
+    const strength = buildSlider('Strength', 0, START.graded, (value, done) =>
+        set({ graded: value }, done),
+    );
+    const all = el('fieldset', 'fs-set', strength.node);
+    const balance = buildSlider('Balance', -100, START.balance, (value, done) =>
+        set({ balance: value }, done),
+    );
+    const blend = buildSlider('Blending', 0, START.blend, (value, done) =>
+        set({ blend: value }, done),
+    );
+    // these do nothing until a region is graded
+    const fine = el('fieldset', 'fs-set', balance.node, blend.node);
+
+    const ready = READY.map(({ name, grade }) => {
+        const node = button(
+            '',
+            () => glide(graded(look, name)),
+            'fs-btn fs-key',
+        );
+        node.append(name, strip(grade));
+        node.title = 'Press again to clear';
+        return { name, node };
+    });
+    const shelf = el('div', 'fs-ready', ...ready.map((r) => r.node));
+    shelf.setAttribute('role', 'group');
+    shelf.setAttribute('aria-label', 'Ready-made grades');
+
+    function show(): void {
+        const { light: lit } = region();
+        keys.press(held);
+        const worn = readyIn(look);
+        for (const r of ready)
+            r.node.setAttribute('aria-pressed', String(r.name === worn));
+        light.show(look[lit]);
+        strength.show(look.graded);
+        all.disabled = !isGraded(look);
+        balance.show(look.balance);
+        blend.show(look.blend);
+        fine.disabled = !hasRegions(look);
+        wheel.sync(look);
+        wheel.hold(held);
+    }
+
+    return {
+        node: el(
+            'div',
+            '',
+            shelf,
+            keys.node,
+            wheel.node,
+            light.node,
+            all,
+            fine,
+        ),
         sync: (next) => {
             look = next;
             show();

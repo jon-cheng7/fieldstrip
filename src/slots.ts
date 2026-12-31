@@ -4,7 +4,7 @@
 import { button, el } from './dom.ts';
 import type { Mix } from './frame.ts';
 import { LAYERS, type Shot } from './trichrome.ts';
-import { onDouble } from './touch.ts';
+import { onDouble, slack } from './touch.ts';
 
 export interface SlotsHears {
     /** asks for a photo to put there */
@@ -26,7 +26,6 @@ export interface Slots {
     release(): void;
 }
 
-const CLICK = 5;
 /** the pictures' size, in their own pixels */
 const [WIDE, HIGH] = [120, 80];
 const NAMES = ['Red', 'Green', 'Blue'];
@@ -100,7 +99,7 @@ export function buildSlots(hears: SlotsHears): Slots {
         key.addEventListener('pointermove', (e) => {
             if (!from) return;
             const [x, y] = [e.clientX - from.x, e.clientY - from.y];
-            if (!dragged && Math.hypot(x, y) <= CLICK) return;
+            if (!dragged && Math.hypot(x, y) <= slack(e)) return;
             dragged = true;
             key.classList.add('fs-carried');
             key.style.translate = `${x}px ${y}px`;

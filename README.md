@@ -88,13 +88,16 @@ The controls live in a 3D camera that floats over the foot of the photo. Rest th
 
 Move off it, or turn to something else, and it folds up again but leaves the menu out. Pull the grip on the menu's edge, click it, or press Escape to put the menu away too.
 
-On phones the camera comes apart and turns into the menu, and its sliders are knobs:
+On phones the camera comes apart and turns into a short tray under the photo. The camera's parts sit at the foot of it, with one row of tools above them, which you swipe along, and the chosen tool's settings above that:
 
-- **Turn a knob:** drag it up or down, or sideways. Near the edge of the screen it turns faster, so you never run out of room. Double-tap it to put it back
-- **A folded corner** on a knob means there's more behind it: tap it for the rest of that effect. Turning one up switches the effect on, and turning it right down switches it off
-- **The grip** sets the menu's height. Press it, or pull it right down, to fold the menu back into the camera
+- **Pick a tool** and its settings appear where the last one's were. Picking an effect switches it on, and a small mark stays over any tool that's doing something. Tools with more than one setting list them by name
+- **Drag anywhere along a slider** to move it. A tap changes nothing, and two taps put it back
+- **×** clears that tool, or switches the effect off
+- **Colours** starts with the main colours it finds in the photo. None of them counts as an edit until you change it
+- **Flare and Prism:** drag on the photo to move the light or the clear spot
+- **Vertical and Horizontal**, under Level, put the perspective right. Dragging on the photo does too
 
-**Auto** is at the top of the Lens menu there, and the tone chart is left out. Each menu's **Reset** is at the foot; scroll or pull the menu up to reach it.
+The photo stays put, and a taller tool such as Grading slides up over its foot. Pull the tab down, or tap it, and the tray folds back into the camera. **Auto** comes first in the Lens row there, and the tone chart is left out.
 
 Grain and Halation, in the Film menu, are grey until you tick them. Halation has a glow pad: a lamp in the dark. Drag round it for the glow's colour, and in or out for its size.
 
@@ -211,6 +214,8 @@ pnpm install
 pnpm dev
 ```
 
+`pnpm phone` does the same but lets a phone in: open the Network address it prints, on the same Wi-Fi. Saving there downloads the photo, as an iPhone only offers its share sheet on a secure (https) page.
+
 `pnpm build` typechecks and builds.
 
 ## Files
@@ -232,7 +237,7 @@ pnpm dev
 - `src/history.ts`: every change, in order, and its name
 - `src/save.ts`: the export panel
 - `src/room.ts`: how big a canvas the browser can hold
-- `src/touch.ts`: double taps, and hints for fingers
+- `src/touch.ts`: double taps, hints for fingers, and the screen's real height
 - `src/recent.ts`: the Recent list
 - `src/alike.ts`: tells when two photos look alike
 - `src/label.ts`: labels a saved file with what its colours mean
@@ -245,8 +250,10 @@ pnpm dev
 - `src/finish.ts`: each finish: its camera, and the colours of that and the page
 - `src/raster.ts`: draws the camera in dithered pixels
 - `src/panel.ts`: the tone chart and the menu for each camera part
-- `src/pages.ts`: the menus on phones: a front page, and a page behind each knob or key with more to it
-- `src/grip.ts`: the grip that pulls the menu shut, and sets its height on phones
+- `src/tray.ts`: the tray that phones have for a menu: its tools, and the settings of each
+- `src/slide.ts`: the tray's slider
+- `src/colours.ts`: finds the photo's main colours, for the tray
+- `src/grip.ts`: the grip that pulls the menu shut
 - `src/look.ts`: every setting, and where each one starts
 - `src/solarise.ts`: Solarise's tones, and where its outlines glow
 - `src/burn.ts`: Burn's two lists of colours, to edit by hand, and what decides between them
@@ -275,7 +282,6 @@ pnpm dev
 - `src/grade.ts`: tints the shadows, midtones and highlights
 - `src/grader.ts`: the grading pad, and its sliders
 - `src/slider.ts`: one slider
-- `src/knob.ts`: one knob, for phones
 - `src/films.ts`: looks colours up in the films' tables, in `src/films/`
 - `src/light.ts`: exposure, white balance, contrast, saturation and midtones, for the thumbnails; it matches the shader
 - `src/clarity.ts`: finds the shapes in a photo, for Clarity and the oil film

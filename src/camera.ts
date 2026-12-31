@@ -1,13 +1,13 @@
 // The camera, at the foot of the photo. It comes apart when you point at it, and each part opens a menu; it folds
-// up whenever you turn to something else, and the menu stays. On phones it turns into the menu instead
+// up whenever you turn to something else, and the menu stays. On phones it turns into the tray instead
 
 import { button, el, pen } from './dom.ts';
-import { narrow } from './knob.ts';
 import { FINISHES, type FinishName } from './finish.ts';
 import type { Look } from './look.ts';
 import { BANDS, ORDER, type PartName, type Vec } from './model.ts';
 import { toneColour } from './preview.ts';
 import { drawCamera, type Drawn } from './raster.ts';
+import { narrow } from './touch.ts';
 
 /** css pixels to each of the camera's own */
 const CHUNK = 2;
@@ -38,7 +38,7 @@ const LABELS: [PartName, string][] = [
 
 export interface Camera {
     node: HTMLElement;
-    /** the parts again, small, for the top of the menu */
+    /** the parts again, small, for the top of the menu, or the foot of the tray */
     icons: HTMLElement;
     close(): void;
     /** holds its menu this far open, 0-1, until it's let go */
@@ -165,7 +165,7 @@ export function buildCamera(
         if (moving) due = requestAnimationFrame(frame);
     }
 
-    /** on phones, the camera's parts shrink into the menu's icons as it rises */
+    /** on phones, the camera's parts shrink into the tray's icons as it rises */
     function land(): void {
         const phone = narrow.matches;
         const up = phone ? ease(opened) : 1;
@@ -176,7 +176,11 @@ export function buildCamera(
         const flying = up > 0 && up < 1;
         iconRow.classList.toggle('fs-flying', flying);
         iconRow.style.setProperty('--fs-up', flying ? up.toFixed(3) : '1');
-        const away = canvas.offsetHeight / 2;
+        const tall = iconRow.offsetHeight;
+        /** how much of the tray is still to come */
+        const below =
+            (1 - up) *
+            (iconRow.closest<HTMLElement>('.fs-panel')?.offsetHeight ?? 0);
         for (const { part, node: key, picture } of icons) {
             const pin = drawn?.pins.get(part);
             if (!flying || !pin) {
@@ -184,10 +188,17 @@ export function buildCamera(
                 picture.style.opacity = '';
                 continue;
             }
-            const x = pin[0] * CHUNK - key.offsetLeft - key.offsetWidth / 2;
-            const y = -away - picture.offsetTop - picture.offsetHeight / 2;
+            const x =
+                node.offsetLeft +
+                pin[0] * CHUNK -
+                key.offsetLeft -
+                key.offsetWidth / 2;
+            // both from the foot of the screen, up
+            const home = tall - picture.offsetTop - picture.offsetHeight / 2;
+            const away = mix(canvas.offsetHeight / 2, home, up);
+            const y = home - away - below;
             const size = mix(GROWN, 1, up);
-            picture.style.transform = `translate(${x * (1 - up)}px, ${y * (1 - up)}px) scale(${size})`;
+            picture.style.transform = `translate(${x * (1 - up)}px, ${y}px) scale(${size})`;
             picture.style.opacity = String(swap);
         }
     }
@@ -441,7 +452,7 @@ export function buildCamera(
             pulled = true;
             opened = uneased(openness);
             onMove(openness);
-            land();
+            if (narrow.matches) land();
             wake();
         },
         letGo: (shut) => {

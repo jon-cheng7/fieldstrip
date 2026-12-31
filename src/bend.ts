@@ -13,7 +13,7 @@ export interface Tip {
 }
 
 export const FLAT: Tip = { x: 0, y: 0 };
-const MOST = 30;
+export const MOST_TIP = 30;
 /** how far off the camera was, in the photo's long sides; about a 35mm lens */
 const AWAY = 1;
 /** degrees for a drag as long as the photo */
@@ -167,7 +167,7 @@ export function tipped(tip: Tip, size: Size, dx: number, dy: number): Tip {
     const turn = (from: number, along: number, other: number): number => {
         const far = Math.max(0, Math.abs(along) - STRAY * Math.abs(other));
         const to = from + Math.sign(along) * far * per;
-        const held = Math.min(MOST, Math.max(-MOST, to));
+        const held = Math.min(MOST_TIP, Math.max(-MOST_TIP, to));
         return Math.abs(held) < CATCH ? 0 : Math.round(held * 10) / 10;
     };
     return { x: turn(tip.x, dx, dy), y: turn(tip.y, dy, dx) };

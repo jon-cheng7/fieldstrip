@@ -7,6 +7,9 @@ import { blur } from './clarity.ts';
 import type { Look } from './look.ts';
 import { labOf, smooth, unlab } from './recolour.ts';
 
+/** the tint it starts from, once it has one */
+export const COPPER = '#d0804a';
+
 export type Solar = Pick<Look, 'turn' | 'toned'>;
 
 /** how far apart the tones either side of an outline are read, as a share of the long side */

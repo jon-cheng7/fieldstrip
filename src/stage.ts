@@ -73,6 +73,8 @@ export interface Stage {
     outline(look: Look | null): void;
     /** marks a look's diopter: a point on its edge, and a handle that turns it; null for no marks */
     halve(look: Look | null): void;
+    /** marks a place an effect works from, in shares of the photo, which a drag anywhere then moves; null for none */
+    pin(at: Point | null): void;
     /** where the date is in the picture, to be dragged to another corner; null when it can't be */
     date(at: Place | null): void;
     /** makes room for the original in the way it's compared; null when it isn't */
@@ -103,6 +105,8 @@ export interface StageHears {
     dated(side: Point | null, done: boolean): void;
     /** a spot of the photo was dragged this far up, in css pixels; null when it was given up */
     grabbed(spot: Spot, up: number | null, done: boolean): void;
+    /** what's pinned was dragged here, in shares of the photo; null when it was given up */
+    pinned(at: Point | null, done: boolean): void;
     /** a trichrome's shot was dragged this far, in photo pixels; null when it was given up */
     moved(by: Point | null, done: boolean): void;
 }
@@ -115,6 +119,7 @@ type Drag =
     | { kind: 'line'; x: number; y: number }
     | { kind: 'bend'; x: number; y: number; from: Frame }
     | { kind: 'shot'; x: number; y: number }
+    | { kind: 'pin'; x: number; y: number }
     | { kind: 'draw'; x: number; y: number; was: Oval | null }
     | { kind: 'grab'; x: number; y: number; spot: Spot }
     | { kind: 'date'; x: number; y: number }
@@ -230,6 +235,8 @@ export function buildStage(hears: StageHears): Stage {
     }
     const halves = el('div', 'fs-halves', point, handle);
     halves.hidden = true;
+    const tack = el('i', 'fs-tack');
+    tack.hidden = true;
     const figure = el(
         'figure',
         'fs-figure',
@@ -237,6 +244,7 @@ export function buildStage(hears: StageHears): Stage {
         before,
         marks,
         halves,
+        tack,
         divider,
         finder,
         el('span', 'fs-measure fs-measure-wide', wide),
@@ -267,6 +275,7 @@ export function buildStage(hears: StageHears): Stage {
     let bending = false;
     let moving = false;
     let drawing = false;
+    let pinning = false;
     /** the look whose subject is marked */
     let marked: Look | null = null;
     /** the look whose diopter is marked */
@@ -647,6 +656,12 @@ export function buildStage(hears: StageHears): Stage {
         };
     }
 
+    /** a point on the page, in shares of the photo */
+    function shareAt(x: number, y: number): Point {
+        const at = onPhoto(x, y);
+        return { x: at.x / size.width, y: at.y / size.height };
+    }
+
     /** a round patch of the photo under a point on the page; null when it's off the picture */
     function spotAt(x: number, y: number, reach: number): Spot | null {
         const at = under(x, y);
@@ -849,6 +864,7 @@ export function buildStage(hears: StageHears): Stage {
             return spot && { kind: 'grab', x, y, spot };
         }
         if (onDate(x, y)) return { kind: 'date', x, y };
+        if (pinning && !borrowed) return { kind: 'pin', x, y };
         const grip = gripOf(x, y);
         if (grip && marked?.still) {
             const { still, feather } = marked;
@@ -1014,6 +1030,9 @@ export function buildStage(hears: StageHears): Stage {
             case 'shot':
                 hears.moved(across(drag, x, y), false);
                 return;
+            case 'pin':
+                hears.pinned(shareAt(x, y), false);
+                return;
             case 'line': {
                 const box = finder.getBoundingClientRect();
                 line.hidden = false;
@@ -1129,6 +1148,9 @@ export function buildStage(hears: StageHears): Stage {
             case 'shot':
                 if (moved)
                     hears.moved(dropped ? across(was, x, y) : null, true);
+                return;
+            case 'pin':
+                if (moved) hears.pinned(dropped ? shareAt(x, y) : null, true);
                 return;
             case 'bend':
             case 'crop':
@@ -1366,6 +1388,23 @@ export function buildStage(hears: StageHears): Stage {
             halves.style.top = `${y}px`;
             halves.style.width = `${STEM}px`;
             halves.style.rotate = `${degrees(Math.atan2(dy, dx))}deg`;
+        },
+        pin: (at) => {
+            pinning = at !== null;
+            tack.hidden = !at;
+            if (!at) return;
+            const on = onPicture(at.x * size.width, at.y * size.height);
+            const step = view.scale * sharpness();
+            const [x, y] = [(on.x - view.x) / step, (on.y - view.y) / step];
+            // a closer view may not reach it
+            tack.hidden =
+                zoom !== null &&
+                (x < 0 ||
+                    y < 0 ||
+                    x * sharpness() > view.width ||
+                    y * sharpness() > view.height);
+            tack.style.left = `${x}px`;
+            tack.style.top = `${y}px`;
         },
         date: (at) => {
             date = at;

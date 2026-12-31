@@ -26,6 +26,17 @@ function becomes(swatch: Swatch): string {
     return cssOf(rgb.map((v) => v * 255));
 }
 
+/** a chip is the colour before, then after */
+export function paintChip(
+    chip: HTMLElement,
+    swatch: Swatch,
+    held: boolean,
+): void {
+    chip.style.setProperty('--fs-was', cssOf(swatch.at));
+    chip.style.setProperty('--fs-now', becomes(swatch));
+    chip.setAttribute('aria-pressed', String(held));
+}
+
 /** `skin` finds the skin and adds it; `dropper` drags onto the photo to add one; `only` shows just the part a swatch reaches */
 export function buildSwatches(
     skin: () => void,
@@ -60,14 +71,10 @@ export function buildSwatches(
     );
     const tray = el('div', '', chips, ...sliders.map((slider) => slider.node));
 
-    /** each chip is the colour before, then after */
     function paintChips(): void {
-        swatches.forEach((swatch, i) => {
-            const chip = chips.children[i] as HTMLElement;
-            chip.style.setProperty('--fs-was', cssOf(swatch.at));
-            chip.style.setProperty('--fs-now', becomes(swatch));
-            chip.setAttribute('aria-pressed', String(i === held));
-        });
+        swatches.forEach((swatch, i) =>
+            paintChip(chips.children[i] as HTMLElement, swatch, i === held),
+        );
     }
 
     function show(): void {

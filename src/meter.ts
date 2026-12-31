@@ -1,6 +1,7 @@
 // A button with a ring that drags off it onto the photo: Auto's, and the one that picks colours
 
 import { button, el } from './dom.ts';
+import { slack } from './touch.ts';
 
 export interface RingHears {
     press(): void;
@@ -14,7 +15,6 @@ export interface RingHears {
 
 /** the ring's radius, in css pixels; it must match .fs-meter */
 export const REACH = 22;
-const CLICK = 5;
 /** how far above a finger the ring floats, so it can be seen */
 const ABOVE = 60;
 
@@ -62,7 +62,7 @@ export function buildRing(
         if (!from) return;
         const { clientX: x, clientY } = e;
         if (!dragged) {
-            if (Math.hypot(x - from.x, clientY - from.y) <= CLICK) return;
+            if (Math.hypot(x - from.x, clientY - from.y) <= slack(e)) return;
             dragged = true;
             ring.hidden = false;
             node.classList.add('fs-lifted');
