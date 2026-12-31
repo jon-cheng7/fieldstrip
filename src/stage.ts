@@ -75,7 +75,7 @@ export interface Stage {
     halve(look: Look | null): void;
     /** marks a place an effect works from, in shares of the photo, which a drag anywhere then moves; null for none */
     pin(at: Point | null): void;
-    /** where the date is in the picture, to be dragged to another corner; null when it can't be */
+    /** where the date is in the picture, to be dragged somewhere else; null when it can't be */
     date(at: Place | null): void;
     /** makes room for the original in the way it's compared; null when it isn't */
     setComparing(way: CompareWay | null): void;
@@ -101,8 +101,10 @@ export interface StageHears {
     drawn(): void;
     /** a finger rests on the photo to see the original, or has let go */
     peeked(on: boolean): void;
-    /** the date was dragged towards a corner, each 0 or 1; null when it was given up */
-    dated(side: Point | null, done: boolean): void;
+    /** the date's middle was dragged here in the picture, and clings to what's this near */
+    dated(to: Point, cling: number): void;
+    /** then let go, or given up */
+    dateDropped(kept: boolean): void;
     /** a spot of the photo was dragged this far up, in css pixels; null when it was given up */
     grabbed(spot: Spot, up: number | null, done: boolean): void;
     /** what's pinned was dragged here, in shares of the photo; null when it was given up */
@@ -122,7 +124,7 @@ type Drag =
     | { kind: 'pin'; x: number; y: number }
     | { kind: 'draw'; x: number; y: number; was: Oval | null }
     | { kind: 'grab'; x: number; y: number; spot: Spot }
-    | { kind: 'date'; x: number; y: number }
+    | { kind: 'date'; x: number; y: number; off: Point }
     | {
           kind: 'subject';
           x: number;
@@ -177,6 +179,8 @@ const REST = 350;
 /** what a finger can hold, where a mouse has HOLD */
 const FINGER = 22;
 const near = (): number => (isFinger() ? FINGER : HOLD);
+/** how near a line a dragged date clings to it, in css pixels */
+const CLING = 7;
 /** a drawn line or ellipse shorter than this was a slip */
 const SLIP = 20;
 /** how far to scroll to double the size, in css pixels; a mouse wheel's click is about 100 */
@@ -718,13 +722,6 @@ export function buildStage(hears: StageHears): Stage {
         );
     }
 
-    /** the corner of the picture nearest a point on the page */
-    function cornerAt(x: number, y: number): Point {
-        const at = under(x, y);
-        const { width, height } = framed(size, frame);
-        return { x: at.x > width / 2 ? 1 : 0, y: at.y > height / 2 ? 1 : 0 };
-    }
-
     /** keeps a point inside the picture */
     function withinPicture({ x, y }: Point): Point {
         const { width, height } = framed(size, frame);
@@ -863,7 +860,14 @@ export function buildStage(hears: StageHears): Stage {
             const spot = spotAt(x, y, HANDFUL);
             return spot && { kind: 'grab', x, y, spot };
         }
-        if (onDate(x, y)) return { kind: 'date', x, y };
+        if (date && onDate(x, y)) {
+            const at = under(x, y);
+            const off = {
+                x: date.left + date.width / 2 - at.x,
+                y: date.top + date.height / 2 - at.y,
+            };
+            return { kind: 'date', x, y, off };
+        }
         if (pinning && !borrowed) return { kind: 'pin', x, y };
         const grip = gripOf(x, y);
         if (grip && marked?.still) {
@@ -1072,9 +1076,15 @@ export function buildStage(hears: StageHears): Stage {
             case 'grab':
                 hears.grabbed(drag.spot, drag.y - y, false);
                 return;
-            case 'date':
-                hears.dated(cornerAt(x, y), false);
+            case 'date': {
+                const at = under(x, y);
+                const { off } = drag;
+                hears.dated(
+                    { x: at.x + off.x, y: at.y + off.y },
+                    CLING * sharpness() * view.scale,
+                );
                 return;
+            }
             case 'point':
                 putPoint(
                     {
@@ -1187,7 +1197,7 @@ export function buildStage(hears: StageHears): Stage {
                     hears.grabbed(was.spot, dropped ? was.y - y : null, true);
                 return;
             case 'date':
-                if (moved) hears.dated(dropped ? cornerAt(x, y) : null, true);
+                if (moved) hears.dateDropped(dropped);
                 return;
             case 'point':
                 if (moved)

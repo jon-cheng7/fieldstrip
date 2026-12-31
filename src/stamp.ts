@@ -18,6 +18,8 @@ export interface Stamp {
     day: Day | null;
     /** the corner it's in, each 0 or 1 */
     side: { x: number; y: number };
+    /** where its middle was dragged to, in shares of the picture; null while it's in the corner */
+    spot: { x: number; y: number } | null;
     /** the border came with it, and goes when it does */
     lent: boolean;
 }
@@ -29,6 +31,7 @@ export const UNDATED: Stamp = {
     order: 'ymd',
     day: null,
     side: { x: 1, y: 1 },
+    spot: null,
     lent: false,
 };
 
@@ -37,7 +40,7 @@ type Three = [number, number, number];
 interface Way {
     name: string;
     letters: 'bars' | 'dots' | 'blocks' | 'pen';
-    /** a number's height, as a share of the picture's long side */
+    /** a number's height, as a share of the picture's long side, or less when it's narrow */
     size: number;
     /** how it gets there: light on the film, ink on the paper, or over the top as video has it */
     as: 'light' | 'ink' | 'video';
@@ -144,6 +147,8 @@ export function wordsOf(face: Face, order: Order, { y, m, d }: Day): string {
 export function stamped(frame: Frame, part: Partial<Stamp>): Frame {
     const was = frame.stamp;
     const stamp = { ...was, ...part };
+    // a border's date and a picture's don't belong in the same place
+    if (!FACES[stamp.face].card !== !FACES[was.face].card) stamp.spot = null;
     const card = stamp.on ? FACES[stamp.face].card : undefined;
     const had = was.on ? FACES[was.face].card : undefined;
     let border: Border = frame.border;
@@ -450,18 +455,24 @@ export interface Place extends Size {
 }
 
 /** the smallest and largest a date goes, in times its look's own size */
-const [LEAST, MOST] = [0.4, 2.5];
+const [LEAST, MOST] = [0.2, 2.5];
+/** the longest side a date is sized from, in widths and in heights, or it would fill a narrow crop */
+const [NARROW, SHALLOW] = [1.2, 1.5];
 
 /** where a date's letters go */
 export function placeOf(
-    { face, side, size }: Stamp,
+    { face, side, spot, size }: Stamp,
     text: string,
     picture: Size,
     mat: Mat,
 ): Place {
     const { letters, size: own, card, turn = 0 } = FACES[face];
     const wide = wideOf(text, letters);
-    const long = Math.max(picture.width, picture.height);
+    const long = Math.min(
+        Math.max(picture.width, picture.height),
+        picture.width * NARROW,
+        picture.height * SHALLOW,
+    );
     // the border above or below the picture, when it has one
     const band = card ? -mat.top : 0;
     const inset = band ? 0.3 : 1.7;
@@ -485,11 +496,77 @@ export function placeOf(
     const tall =
         usual * (to < 0 ? LEAST ** -to : Math.max(1, most / usual) ** to);
     const down = band ? -(band + tall) / 2 : usual * 1.5;
+    const width = wide * tall;
+    if (spot) {
+        // one made for the border can go anywhere on it too
+        const [x, y] = card ? [-mat.left, -mat.top] : [0, 0];
+        const within = (at: number, side: number, room: number): number =>
+            Math.max(-room, Math.min(side + room, at));
+        return {
+            left: within(
+                spot.x * picture.width - width / 2,
+                picture.width - width,
+                x,
+            ),
+            top: within(
+                spot.y * picture.height - tall / 2,
+                picture.height - tall,
+                y,
+            ),
+            width,
+            height: tall,
+        };
+    }
     return {
-        left: side.x ? picture.width - across - wide * tall : across,
+        left: side.x ? picture.width - across - width : across,
         top: side.y ? picture.height - down - tall : down,
-        width: wide * tall,
+        width,
         height: tall,
+    };
+}
+
+/** the date with its middle dragged to a place in the picture. It clings to the lines it has in the corners, and to the middle */
+export function movedTo(
+    stamp: Stamp,
+    text: string,
+    picture: Size,
+    mat: Mat,
+    to: { x: number; y: number },
+    cling: number,
+): Pick<Stamp, 'side' | 'spot'> {
+    const lines = [0, 1].map((side) => {
+        const corner = { ...stamp, side: { x: side, y: side }, spot: null };
+        const at = placeOf(corner, text, picture, mat);
+        return { x: at.left + at.width / 2, y: at.top + at.height / 2 };
+    });
+    /** the line it's on, 0-1, or null between them */
+    const caught = (way: 'x' | 'y', middle: number): number | null => {
+        const [low, high] = [lines[0]![way], lines[1]![way]];
+        const near = (line: number): boolean =>
+            Math.abs(to[way] - line) <= cling;
+        return near(low) ? 0 : near(high) ? 1 : near(middle) ? 0.5 : null;
+    };
+    const [x, y] = [
+        caught('x', picture.width / 2),
+        caught('y', picture.height / 2),
+    ];
+    if (x !== null && y !== null && x !== 0.5 && y !== 0.5)
+        return { side: { x, y }, spot: null };
+    const place = (way: 'x' | 'y', on: number | null, long: number): number =>
+        (on === null ? to[way] : on === 0.5 ? long / 2 : lines[on]![way]) /
+        long;
+    // kept on the picture, so dragging back out of the edge starts at once
+    const spot = {
+        x: place('x', x, picture.width),
+        y: place('y', y, picture.height),
+    };
+    const at = placeOf({ ...stamp, spot }, text, picture, mat);
+    return {
+        side: stamp.side,
+        spot: {
+            x: (at.left + at.width / 2) / picture.width,
+            y: (at.top + at.height / 2) / picture.height,
+        },
     };
 }
 

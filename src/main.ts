@@ -9,7 +9,7 @@ import { grab } from './grab.ts';
 import { isGrey } from './burn.ts';
 import { ORIGINAL } from './styles.ts';
 import { bent, carried, FLAT, isNear } from './bend.ts';
-import { BARE, matOf, reshaped } from './border.ts';
+import { BARE, matOf, reshaped, type Mat } from './border.ts';
 import { button, clearKey, el } from './dom.ts';
 import type { CompareWay } from './tools.ts';
 import { mainColours } from './colours.ts';
@@ -33,6 +33,7 @@ import {
     turned,
     type Mix,
     type Frame,
+    type Size,
 } from './frame.ts';
 import { facesIn } from './faces.ts';
 import { between, GRADE, ungraded } from './grade.ts';
@@ -57,6 +58,7 @@ import {
 import { buildSlots } from './slots.ts';
 import {
     dayOn,
+    movedTo,
     placeOf,
     stamped,
     UNDATED,
@@ -128,8 +130,8 @@ let clearFrom = START.prismAt;
 let placing: 'flareAt' | 'prismAt' | null = null;
 /** where it was before the drag */
 let pinFrom: Look['flareAt'] | null = null;
-/** the corner the date was in before it was dragged; null when it isn't being */
-let dateFrom: Frame['stamp']['side'] | null = null;
+/** where the date was before it was dragged; null when it isn't being */
+let dateFrom: Pick<Frame['stamp'], 'side' | 'spot'> | null = null;
 /** the trichrome's colour whose shot is being moved */
 let inHand: number | null = null;
 /** the mix as it is part-way through a move */
@@ -172,13 +174,18 @@ const stage = buildStage({
     },
     drawn: () => panel.drawn(),
     peeked: (on) => peek(on ? 'finger' : null),
-    dated: (side, done) => {
-        dateFrom ??= frame.stamp.side;
-        const to = side ?? dateFrom;
-        if (done) dateFrom = null;
-        const { x, y } = frame.stamp.side;
-        if (done || to.x !== x || to.y !== y)
-            reframe(stamped(frame, { side: to }), done);
+    dated: (to, cling) => {
+        const on = dateOn();
+        if (!on) return;
+        const { side, spot } = frame.stamp;
+        dateFrom ??= { side, spot };
+        const now = movedTo(frame.stamp, ...on, to, cling);
+        reframe(stamped(frame, now), false);
+    },
+    dateDropped: (kept) => {
+        const back = kept ? {} : dateFrom;
+        dateFrom = null;
+        reframe(stamped(frame, back ?? {}), true);
     },
     grabbed: (spot, up, done) => pull(spot, up, done),
     pinned: (at, done) => {
@@ -724,14 +731,20 @@ const bordered = (border: Frame['border']): Frame => ({
     stamp: { ...frame.stamp, lent: false },
 });
 
-/** where the date is in the picture; null when there's none */
-function dateNow(): Place | null {
+/** the date's words, and the picture and border they go on; null when there's none */
+function dateOn(): [string, Size, Mat] | null {
     const { stamp, border, pages } = frame;
     const day = dayOn(stamp, photo.day);
     if (!day) return null;
     const picture = framed(photo, frame);
     const words = wordsOf(stamp.face, stamp.order, day);
-    return placeOf(stamp, words, picture, matOf(picture, border, pages));
+    return [words, picture, matOf(picture, border, pages)];
+}
+
+/** where it is in the picture */
+function dateNow(): Place | null {
+    const on = dateOn();
+    return on && placeOf(frame.stamp, ...on);
 }
 
 function reframe(next: Frame, done: boolean): void {

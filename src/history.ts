@@ -163,7 +163,7 @@ function describeStamp(was: Stamp, now: Stamp): string | null {
     if (was.face !== now.face) return FACES[now.face].name;
     if (was.size !== now.size) return `size ${now.size}`;
     if (was.order !== now.order) return 'order';
-    if (!same(was.side, now.side)) return 'moved';
+    if (!same([was.side, was.spot], [now.side, now.spot])) return 'moved';
     if (same(was.day, now.day)) return null;
     const { day } = now;
     return day ? `${day.d} ${MONTHS[day.m - 1]} ${day.y}` : 'from photo';

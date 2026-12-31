@@ -115,7 +115,7 @@ Smaller film formats glow wider.
 - **Margin** and **Ink:** a lab's small print, and a rubber stamp, on a white border
 - **Edge:** the writing along the edge of a film, on a black border
 
-The last three bring their border with them, and take it away again. While the Film menu is open, drag the date on the photo to move it to another corner. **Size** makes it smaller or larger, up to what fits the photo or the border. It lies under the grain, and the style thumbnails don't show it.
+The last three bring their border with them, and take it away again. While the Film menu is open, drag the date anywhere on the photo; it clings a little to the corners and the middle. Those last three can go on their border too. **Size** makes it smaller or larger, up to what fits the photo or the border. It goes by the crop, so a narrow or shallow one gets a smaller date. It lies under the grain, and the style thumbnails don't show it.
 
 The parts are also icons along the top of the menu, for swapping between menus without opening the camera. Press a slider's number, or double-click the slider, to put it back.
 
