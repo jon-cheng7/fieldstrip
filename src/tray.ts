@@ -19,7 +19,7 @@ import { buildWheel, graded } from './grader.ts';
 import { dialOf, type Hand } from './hand.ts';
 import { icon, type IconName } from './icons.ts';
 import { keyRow } from './keys.ts';
-import { EDIT_NAMES, UNTOUCHED, type Edits } from './layers.ts';
+import { EDIT_NAMES, featherOf, UNTOUCHED, type Edits } from './layers.ts';
 import { START, type Dial, type Look, type Swatch } from './look.ts';
 import { SHAPES } from './leaker.ts';
 import { buildMasker } from './masker.ts';
@@ -993,7 +993,9 @@ export function buildTray(lent: Lent, hears: TrayHears): Tray {
             name: 'Feather',
             low: 0,
             top: 100,
-            start: 50,
+            get start() {
+                return featherOf(hand.shape()?.kind ?? 'radial');
+            },
             now: () => hand.shape()?.feather ?? 50,
             move: (value, done) => hand.reshape({ feather: value }, done),
         });

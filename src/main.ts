@@ -8,7 +8,7 @@ import { AUTO, meter, type Spot } from './auto.ts';
 import { grab } from './grab.ts';
 import { isGrey } from './burn.ts';
 import { ORIGINAL } from './styles.ts';
-import { bent, carried, FLAT, isNear } from './bend.ts';
+import { bendBy, bent, carried, FLAT, isNear, through } from './bend.ts';
 import { BARE, matOf, reshaped, type Mat } from './border.ts';
 import { button, clearKey, el } from './dom.ts';
 import type { CompareWay } from './tools.ts';
@@ -39,12 +39,13 @@ import { facesIn } from './faces.ts';
 import { between, GRADE, ungraded } from './grade.ts';
 import { isSlow, KINDS } from './files.ts';
 import { neutral } from './light.ts';
-import { buildHand } from './hand.ts';
+import { subjectAt } from './finder.ts';
+import { buildHand, type Into, type Lies } from './hand.ts';
 import { startHistory } from './history.ts';
 import { icon, type IconName } from './icons.ts';
 import { carriedAlong, isIdle } from './layers.ts';
 import { START, type Look, type Swatch } from './look.ts';
-import { keepPicture, weigh } from './masks.ts';
+import { greyFrom, keepPicture, weigh } from './masks.ts';
 import type { MenuName } from './model.ts';
 import { buildCamera } from './camera.ts';
 import { buildEngine } from './engine.ts';
@@ -560,6 +561,7 @@ const pop = buildPop(hand, {
     },
     lies: (kind, x, y) => stage.lies(kind, x, y),
     middling: (kind) => stage.middling(kind),
+    find: (lies, into) => void find(lies, into),
     small: (layer) => {
         const as = straight();
         const long = Math.max(photo.width, photo.height);
@@ -572,6 +574,43 @@ const pop = buildPop(hand, {
         };
     },
 });
+
+/** a subject is being looked for */
+let finding = false;
+
+/** masks whatever is at a place, in the layer that was in hand when it was asked for */
+async function find(lies: Lies, into: Into): Promise<void> {
+    if (finding) return stage.say('Still finding the last one.');
+    finding = true;
+    const [from, id, to] = [photo, hand.layer()?.id, bendBy(straight().stage)];
+    // it looks at the photo as it was, before it was straightened
+    const [x, y] = to ? through(to.to, [lies.x, lies.y]) : [lies.x, lies.y];
+    stage.say('Finding the subject…', true);
+    try {
+        const mask = await subjectAt(from, { x, y }, (got) =>
+            stage.say(
+                got < 1
+                    ? `Fetching the subject finder, ${Math.round(got * 100)}%`
+                    : 'Finding the subject…',
+                true,
+            ),
+        );
+        if (photo !== from) return stage.say('');
+        if (!mask) return stage.say('Nothing to pick out there.');
+        stage.say('');
+        if (into !== 'new') {
+            // its layer may be gone, or another picked up meanwhile
+            if (!hand.layers().some((layer) => layer.id === id))
+                return stage.say('That layer is gone.');
+            if (hand.layer()?.id !== id) hand.pick(id!);
+        }
+        hand.lay('subject', lies, into, true, keepPicture(mask));
+    } catch {
+        stage.say("The subject finder wouldn't start. Check you're online.");
+    } finally {
+        finding = false;
+    }
+}
 
 /** the floating menu is for the layers, and for choosing a subject from them */
 function syncPop(): void {
@@ -1286,7 +1325,7 @@ async function maskWith(file: File): Promise<void> {
     const was = hand.shape();
     try {
         const image = await createImageBitmap(file);
-        const map = keepPicture(image);
+        const map = keepPicture(greyFrom(image));
         image.close();
         // another shape may have been picked up meanwhile
         if (hand.shape() === was) hand.reshape({ map }, true);

@@ -4,10 +4,18 @@
 import { bendBy, through } from './bend.ts';
 import { depthOf, shapesOf, smaller } from './clarity.ts';
 import type { Size } from './frame.ts';
-import { isLit, LIGHT, type Layer, type Place, type Shape } from './layers.ts';
+import {
+    isLit,
+    isPicture,
+    LIGHT,
+    type Layer,
+    type Place,
+    type Shape,
+} from './layers.ts';
 import { lighting, shown } from './light.ts';
 import type { Look } from './look.ts';
 import { smooth } from './recolour.ts';
+import { blurred } from './trim.ts';
 
 /** a grey picture to mask with, laid over the whole photo */
 export interface Grey extends Size {
@@ -21,7 +29,9 @@ export interface Ground {
 }
 
 /** the long side a picture is kept at */
-const LONG = 1024;
+export const LONG = 1024;
+/** how far the most feather reaches, as a share of the long side */
+const SOFTENS = 0.05;
 
 /** the pictures alphas use, by name; the works that need one keep it too */
 export const pictures = new Map<string, Grey>();
@@ -39,11 +49,15 @@ export function greyOf({ width, height, data }: ImageData): Grey {
 }
 
 /** keeps a picture to mask with, and names it */
-export function keepPicture(image: ImageBitmap): string {
+export function keepPicture(picture: Grey): string {
     const name = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-    pictures.set(name, greyOf(smaller(image, LONG)));
+    pictures.set(name, picture);
     return name;
 }
+
+/** a picture that was opened, as a mask */
+export const greyFrom = (image: ImageBitmap): Grey =>
+    greyOf(smaller(image, LONG));
 
 /** the pictures a few looks need */
 export function picturesIn(looks: readonly Look[]): Map<string, Grey> {
@@ -58,9 +72,32 @@ export function picturesIn(looks: readonly Look[]): Map<string, Grey> {
 
 const lights = new WeakMap<HTMLCanvasElement, Grey>();
 
-/** the photo's own light, or a picture that was opened; null when that's gone */
-export function pictureOf(map: string, { stage, levels }: Ground): Grey | null {
-    if (map !== LIGHT) return pictures.get(map) ?? null;
+/** the last softened copy of each picture, and how soft */
+const softened = new WeakMap<Grey, { feather: number; picture: Grey }>();
+
+function soften(picture: Grey, feather: number): Grey {
+    const had = softened.get(picture);
+    if (had?.feather === feather) return had.picture;
+    const long = Math.max(picture.width, picture.height);
+    const reach = Math.max(1, Math.round((feather / 100) * SOFTENS * long));
+    let on: Float32Array = Float32Array.from(picture.data);
+    // twice over leaves no corners in it
+    for (let i = 0; i < 2; i++) on = blurred(on, picture, reach);
+    const soft = { ...picture, data: Uint8Array.from(on) };
+    softened.set(picture, { feather, picture: soft });
+    return soft;
+}
+
+/** the photo's own light, a subject, or a picture that was opened; null when that's gone */
+export function pictureOf(
+    { kind, map, feather }: Shape,
+    { stage, levels }: Ground,
+): Grey | null {
+    if (map !== LIGHT) {
+        const picture = pictures.get(map) ?? null;
+        const soft = kind === 'subject' && feather > 0;
+        return picture && soft ? soften(picture, feather) : picture;
+    }
     const known = lights.get(stage);
     if (known) return known;
     const small = smaller(stage, LONG);
@@ -81,8 +118,8 @@ function falling(
 ): (at: Place) => number {
     const long = Math.max(width, height);
     const [wide, high] = [width / long, height / long];
-    if (shape.kind === 'alpha') {
-        const picture = pictureOf(shape.map, ground);
+    if (isPicture(shape.kind)) {
+        const picture = pictureOf(shape, ground);
         if (!picture) return () => 0;
         // the light was taken after the photo was straightened, and a picture lies on it as it was
         const bend = shape.map === LIGHT ? null : bendBy(ground.stage);

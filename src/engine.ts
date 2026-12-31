@@ -17,7 +17,7 @@ import {
     lightSize,
     spreadOf,
 } from './halation.ts';
-import { isLit, MOST_LAYERS, type Layer } from './layers.ts';
+import { isLit, isPicture, MOST_LAYERS, type Layer } from './layers.ts';
 import { shown } from './light.ts';
 import { gradeOf } from './grade.ts';
 import {
@@ -160,7 +160,7 @@ const UNITS = [
 const PICTURE_UNIT = UNITS.length;
 /** the long side the masks are drawn at */
 const MASKS = 1024;
-const SHAPES = { linear: 1, radial: 2, alpha: 3 } as const;
+const SHAPES = { linear: 1, radial: 2, alpha: 3, subject: 3 } as const;
 /** how often to see whether a shader is built, in ms */
 const LOOK_AGAIN = 50;
 /** the long side a swirl's lights are gathered at */
@@ -821,7 +821,7 @@ export function buildEngine(
             JSON.stringify([
                 shapes,
                 invert,
-                shapes.some(({ kind }) => kind === 'alpha') && bend?.to,
+                shapes.some(({ kind }) => isPicture(kind)) && bend?.to,
             ]),
         );
         if (now.every((as, i) => masks.as[i] === as)) return;
@@ -879,8 +879,8 @@ export function buildEngine(
             gl.clearColor(start, start, start, start);
             gl.clear(gl.COLOR_BUFFER_BIT);
             for (const shape of shapes) {
-                if (shape.kind === 'alpha') {
-                    const picture = pictureOf(shape.map, subject);
+                if (isPicture(shape.kind)) {
+                    const picture = pictureOf(shape, subject);
                     if (!picture) continue;
                     holdPicture(picture);
                 }

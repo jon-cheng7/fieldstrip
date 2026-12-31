@@ -86,7 +86,8 @@ export interface Stage {
     before(): HTMLCanvasElement | null;
     turn(quarters: number): void;
     flip(way: 'across' | 'down'): void;
-    say(text: string): void;
+    /** `stays` is for something still going on */
+    say(text: string, stays?: boolean): void;
 }
 
 export interface StageHears {
@@ -1538,9 +1539,10 @@ export function buildStage(hears: StageHears): Stage {
         before: () => (isPaired() ? before : null),
         turn: (quarters) => turn(quarters),
         flip: (way) => flip(way),
-        say: (text) => {
+        say: (text, stays) => {
             note.textContent = text;
             clearTimeout(hush);
+            if (stays) return;
             hush = window.setTimeout(() => (note.textContent = ''), 6000);
         },
     };

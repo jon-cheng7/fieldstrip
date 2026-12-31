@@ -191,7 +191,8 @@ The film stack beside the camera opens the layers, which change one part of the 
 
 In the floating menu:
 
-- **New layer** offers three kinds of mask. Drag one onto the photo, or press it and it lands in the middle
+- **New layer** offers four kinds of mask. Drag one onto the photo, or press it and it lands in the middle
+    - **Subject** finds whatever you drop it on, such as a person or a dog, and masks its outline. It takes a few seconds
     - **Linear** fades from one line to another, for skies
     - **Radial** is an ellipse with a soft edge
     - **Alpha** uses a picture: white is in and black is out, or if it has see-through parts, those are out. It starts as the photo's own light, so bright things are in
@@ -200,6 +201,8 @@ In the floating menu:
 - Drag the menu by its top. On phones, **Layers** at the foot puts it away and brings it back
 
 **Mask** has the feather of the mask in hand, and **Invert** for the whole layer. On the photo, drag the dot in the middle to move a mask, and the squares to size it; a radial's side square turns it too. A layer that does nothing yet shows in red, and so does any layer while its mask's settings are in use.
+
+Subjects are found on your device by Google's [MagicTouch](https://huggingface.co/litert-community/MediaPipe-InteractiveSegmenter-MagicTouch), through [MediaPipe](https://github.com/google-ai-edge/mediapipe), both under the Apache 2.0 licence. It's a 30 MB download the first time you use it. If it misses a part or takes too much, drop another Subject on that with **Add** or **Subtract**. **Feather** softens the outline.
 
 Where layers overlap, their light and colour add up. **Filter** is how much of the photo's style is left inside the layer, and there the top layer decides. A layer whose first mask subtracts starts from the whole photo. There can be eight layers, with five masks in each.
 
@@ -297,6 +300,9 @@ pnpm dev
 - `src/hand.ts`: the layer in hand, and everything that can be done to it
 - `src/pop.ts`: the layers' floating menu
 - `src/masker.ts`: the settings of the mask in hand
+- `src/finder.ts`: asks for the subject under a point, and `src/finder.worker.ts` finds it. MediaPipe reports its use to Google, so the worker can only reach this site
+- `src/trim.ts`: fits a found subject's outline to the edges in the photo
+- `src/models/`: the model that finds subjects
 - `src/shapes.ts`: a mask's outline and handles on the photo
 - `src/masks.ts`: works out where a layer reaches, for the thumbnails; it matches `src/mask.glsl`, which does it on the graphics card
 - `src/subject.ts`: picks the subject for the long exposure and the colour split

@@ -1,6 +1,6 @@
 // Layers: each has a mask on the photo, and edits that only show where that falls
 
-export type MaskKind = 'linear' | 'radial' | 'alpha';
+export type MaskKind = 'subject' | 'linear' | 'radial' | 'alpha';
 
 /** a place in the photo, as shares of its width and height */
 export interface Place {
@@ -24,9 +24,9 @@ export interface Shape {
     ry: number;
     /** degrees clockwise */
     turn: number;
-    /** how much of a radial is spent fading, 0-100 */
+    /** how much of a radial is spent fading, or how far a subject's outline is softened, 0-100 */
     feather: number;
-    /** an alpha's picture, by its name in masks.ts */
+    /** a subject's or an alpha's picture, by its name in masks.ts */
     map: string;
 }
 
@@ -83,6 +83,7 @@ export const EDIT_NAMES: Record<keyof Edits, string> = {
 };
 
 export const KINDS: Record<MaskKind, string> = {
+    subject: 'Subject',
     linear: 'Linear',
     radial: 'Radial',
     alpha: 'Alpha',
@@ -94,6 +95,14 @@ export const MOST_SHAPES = 5;
 
 /** the picture an alpha starts with: the photo's own light */
 export const LIGHT = 'light';
+
+/** it's a picture over the whole photo, so it can't be moved or sized */
+export const isPicture = (kind: MaskKind): boolean =>
+    kind === 'subject' || kind === 'alpha';
+
+/** the feather a new one has */
+export const featherOf = (kind: MaskKind): number =>
+    kind === 'subject' ? 0 : 50;
 
 const changed = ({ edits }: Layer): (keyof Edits)[] =>
     (Object.keys(UNTOUCHED) as (keyof Edits)[]).filter(
@@ -111,6 +120,7 @@ export function shapeOf(
     kind: MaskKind,
     at: Pick<Shape, 'x' | 'y' | 'bx' | 'by'>,
     cut = false,
+    map = LIGHT,
 ): Shape {
     const size = cut ? 0.09 : 0.13;
     return {
@@ -120,8 +130,8 @@ export function shapeOf(
         rx: size,
         ry: size,
         turn: 0,
-        feather: 50,
-        map: LIGHT,
+        feather: featherOf(kind),
+        map,
     };
 }
 

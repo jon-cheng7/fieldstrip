@@ -50,6 +50,11 @@ declare module '@vladmandic/face-api/model/*.bin?url' {
     export default url;
 }
 
+declare module '*.task?url' {
+    const url: string;
+    export default url;
+}
+
 declare module '@vladmandic/face-api/model/*.json' {
     const groups: { weights: object[] }[];
     export default groups;

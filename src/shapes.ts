@@ -1,7 +1,7 @@
 // A mask's shape as it's marked on the photo: its outline, its handles, and what dragging one does
 
 import type { Size } from './frame.ts';
-import type { Place, Shape } from './layers.ts';
+import { isPicture, type Place, type Shape } from './layers.ts';
 
 /** its middle; a radial's two sizes; a linear's full and faded ends */
 export type Handle = 'middle' | 'across' | 'down' | 'full' | 'faded';
@@ -29,9 +29,9 @@ const middleOf = (shape: Shape): Place =>
         ? { x: (shape.x + shape.bx) / 2, y: (shape.y + shape.by) / 2 }
         : { x: shape.x, y: shape.y };
 
-/** where its handles are; an alpha has none, as it covers the whole photo */
+/** where its handles are; a picture has none, as it covers the whole photo */
 export function handlesOf(shape: Shape, size: Size): [Handle, Place][] {
-    if (shape.kind === 'alpha') return [];
+    if (isPicture(shape.kind)) return [];
     const middle: [Handle, Place] = ['middle', middleOf(shape)];
     if (shape.kind === 'linear')
         return [
@@ -53,7 +53,7 @@ export function holds(shape: Shape, size: Size, at: Place): boolean {
     const long = Math.max(size.width, size.height);
     const [w, h] = [size.width / long, size.height / long];
     const [dx, dy] = [(at.x - shape.x) * w, (at.y - shape.y) * h];
-    if (shape.kind === 'alpha') return false;
+    if (isPicture(shape.kind)) return false;
     if (shape.kind === 'linear') {
         const [ax, ay] = [(shape.bx - shape.x) * w, (shape.by - shape.y) * h];
         const along = (dx * ax + dy * ay) / (ax * ax + ay * ay || 1e-9);
@@ -100,7 +100,7 @@ export function linesOf(
     shape: Shape,
     size: Size,
 ): { solid: Place[]; dashed: Place[]; closed: boolean } {
-    if (shape.kind === 'alpha') return { solid: [], dashed: [], closed: false };
+    if (isPicture(shape.kind)) return { solid: [], dashed: [], closed: false };
     if (shape.kind === 'linear') {
         const long = Math.max(size.width, size.height);
         const x = ((shape.bx - shape.x) * size.width) / long;

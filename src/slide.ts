@@ -46,7 +46,7 @@ export function gone(
 
 /** `named` puts its name beside it, for where there are a few together */
 export function buildSlide(range: Range, named = false): Bit {
-    const { name, low, top, start, step = 1, unit = '', now, move } = range;
+    const { name, low, top, step = 1, unit = '', now, move } = range;
     const track = el(
         'div',
         'fs-track',
@@ -108,7 +108,7 @@ export function buildSlide(range: Range, named = false): Bit {
             from = null;
             if (dragged) move(last, true);
         });
-    onDouble(track, () => move(start, true));
+    onDouble(track, () => move(range.start, true));
     track.addEventListener('keydown', (e) => {
         const way = {
             ArrowUp: 1,
@@ -133,7 +133,7 @@ export function buildSlide(range: Range, named = false): Bit {
             const text = v.toFixed(step < 1 ? 1 : 0).replace('-', '−');
             const sign = low < 0 && v > 0 ? '+' : '';
             value.textContent = `${sign}${text}${unit}`;
-            value.classList.toggle('fs-lit', v !== start);
+            value.classList.toggle('fs-lit', v !== range.start);
             track.setAttribute('aria-valuenow', String(v));
         },
     };

@@ -31,8 +31,14 @@ export interface Hand {
     edit(part: Partial<Edits>, done: boolean): void;
     reshape(part: Partial<Shape>, done: boolean): void;
     invert(): void;
-    /** puts a new mask down; false when there's no room for it */
-    lay(kind: MaskKind, lies: Lies, into: Into, done: boolean): boolean;
+    /** puts a new mask down, `map` being its picture; false when there's no room for it */
+    lay(
+        kind: MaskKind,
+        lies: Lies,
+        into: Into,
+        done: boolean,
+        map?: string,
+    ): boolean;
     /** the last shape takes its layer with it */
     dropShape(): void;
     drop(id: number): void;
@@ -130,9 +136,9 @@ export function buildHand(
             const was = layer();
             if (was) alter({ invert: !was.invert }, true);
         },
-        lay: (kind, lies, into, done) => {
+        lay: (kind, lies, into, done, map) => {
             const on = layer();
-            const made = shapeOf(kind, lies, into === 'cut' && !!on);
+            const made = shapeOf(kind, lies, into === 'cut' && !!on, map);
             if (into !== 'new' && on) {
                 if (on.shapes.length >= MOST_SHAPES) {
                     say(`${MOST_SHAPES} masks to a layer is the most.`);

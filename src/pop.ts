@@ -18,6 +18,8 @@ export interface PopHears {
     /** where a mask dropped at a point on the page would lie; null when it's off the photo */
     lies(kind: MaskKind, x: number, y: number): Lies | null;
     middling(kind: MaskKind): Lies;
+    /** puts a mask on whatever is there, once it's found */
+    find(lies: Lies, into: Into): void;
     /** a layer's mask on a small copy of the photo, 0-1, and how wide that is */
     small(layer: Layer): { on: Float32Array; width: number; height: number };
 }
@@ -149,17 +151,27 @@ export function buildPop(hand: Hand, hears: PopHears): Pop {
         key.setAttribute('aria-label', `New ${text.toLowerCase()} mask`);
         const ghost = el('div', 'fs-ghost', text);
         let laid = false;
+        /** where a subject was last held over the photo */
+        let over: Lies | null = null;
         const finish = (): void => {
             adding = null;
             sync();
         };
+        const find = (lies: Lies): void => {
+            hears.find(lies, adding ?? 'new');
+            finish();
+        };
         const press = (): void => {
+            if (kind === 'subject') return find(hears.middling(kind));
             if (hand.lay(kind, hears.middling(kind), adding ?? 'new', true))
                 finish();
         };
         dragging(
             key,
-            () => (laid = false),
+            () => {
+                laid = false;
+                over = null;
+            },
             (dx, dy, e) => {
                 // it covers the whole photo, so there's nowhere to put it
                 if (kind === 'alpha') return;
@@ -170,7 +182,10 @@ export function buildPop(hand: Hand, hears: PopHears): Pop {
                     if (lies) hand.reshape(lies, false);
                     return;
                 }
-                if (lies && Math.hypot(dx, dy) > MEANT) {
+                const meant = Math.hypot(dx, dy) > MEANT;
+                // it takes a while to find, so not until it's let go
+                if (kind === 'subject') over = meant ? lies : null;
+                else if (lies && meant) {
                     // when there's no room, it's only said once
                     laid = hand.lay(kind, lies, adding ?? 'new', false);
                     ghost.remove();
@@ -187,7 +202,8 @@ export function buildPop(hand: Hand, hears: PopHears): Pop {
                 if (laid) {
                     hand.reshape({}, true);
                     finish();
-                } else if (dropped && (!moved || kind === 'alpha')) press();
+                } else if (dropped && over) find(over);
+                else if (dropped && (!moved || kind === 'alpha')) press();
             },
         );
         // the keyboard's press has no pointer behind it
